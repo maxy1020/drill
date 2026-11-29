@@ -1,0 +1,13 @@
+# 題目原文與密碼不進公開 repo：網站只用加密後的 data/questions.enc.js
+題庫/
+出題說明.md
+題庫格式.md
+PROGRESS.md
+worklog.md
+data/questions.js
+scripts/secrets.json
+sync-worker/.dev.vars
+sync-worker/.wrangler/
+node_modules/
+.DS_Store
+__pycache__/

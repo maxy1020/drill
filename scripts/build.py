@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""解析 題庫/**/*.md，檢查格式，加密後輸出 data/questions.enc.js。
+
+題目以密碼加密（PBKDF2-SHA256 → AES-256-GCM），公開的 GitHub repo 裡只有密文；
+網頁輸入密碼後在瀏覽器解密。密碼、鹽、同步 token 存在 scripts/secrets.json（不進 git），
+第一次執行會自動產生。換密碼：改 secrets.json 的 password 再跑一次。
+
+用法：
+  python3 scripts/build.py                 # 檢查全部並輸出
+  python3 scripts/build.py --check FILE…   # 只檢查指定檔案，不輸出
+"""
+import base64, hashlib, json, os, re, secrets, sys, pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+BANK = ROOT / "題庫"
+OUT = ROOT / "data" / "questions.enc.js"
+SECRETS = ROOT / "scripts" / "secrets.json"
+ITER = 310000
+RAW = ROOT.parent / "anki複習" / "_考古方向"   # _raw_SD.txt / _raw_RAD.txt：考古原文，用來抓「共筆題抄考古」
+GRAM, COPY_RATIO = 12, 0.5
+
+TYPES = {"單選", "多選", "是非"}
+SUBJECTS = {"生死學", "放射線學上"}
+REQUIRED = ["題型", "科目", "堂次", "出處", "重複", "答案"]
+CODE_RE = re.compile(r"^(SD|RAD)(\d\d)\b")
+OPT_RE = re.compile(r"^\(([A-F])\)\s*(.+)$")
+META_RE = re.compile(r"^([^\s：]{1,4})：(.*)$")
+
+
+def norm(s):
+    return re.sub(r"[\s\W_]+", "", s.lower())
+
+
+_grams = {}
+def copy_ratio(text, prefix):
+    if prefix not in _grams:
+        p = RAW / f"_raw_{prefix}.txt"
+        t = norm(p.read_text(encoding="utf-8")) if p.exists() else ""
+        _grams[prefix] = {t[i:i + GRAM] for i in range(len(t) - GRAM + 1)}
+    g, f = _grams[prefix], norm(text)
+    if len(f) < GRAM:
+        return 0.0
+    cov = [False] * len(f)
+    for i in range(len(f) - GRAM + 1):
+        if f[i:i + GRAM] in g:
+            cov[i:i + GRAM] = [True] * GRAM
+    return sum(cov) / len(f)
+
+
+def parse_file(path):
+    text = path.read_text(encoding="utf-8")
+    bank = path.parent.name  # 考古 / 共筆
+    blocks = re.split(r"^## ", text, flags=re.M)[1:]
+    qs, errs, warns = [], [], []
+    for b in blocks:
+        lines = b.rstrip().split("\n")
+        qid = lines[0].strip()
+        where = f"{path.name} {qid}"
+        meta, i = {}, 1
+        while i < len(lines) and lines[i].strip():
+            m = META_RE.match(lines[i].strip())
+            if not m:
+                errs.append(f"{where}: 中繼欄位格式錯誤：{lines[i][:40]}")
+                break
+            meta[m.group(1)] = m.group(2).strip()
+            i += 1
+        rest = lines[i:]
+        stem, opts, expl, src = [], [], [], ""
+        mode = "stem"
+        for l in rest:
+            s = l.strip()
+            if s.startswith("解析："):
+                mode = "expl"
+                expl.append(s[3:].strip())
+                continue
+            if s.startswith("來源："):
+                src = s[3:].strip()
+                mode = "done"
+                continue
+            if mode in ("stem", "opts"):
+                m = OPT_RE.match(s)
+                if m:
+                    mode = "opts"
+                    opts.append({"k": m.group(1), "t": m.group(2).strip()})
+                elif s:
+                    if mode == "opts":
+                        opts[-1]["t"] += " " + s
+                    else:
+                        stem.append(s)
+            elif mode == "expl" and s:
+                expl.append(s)
+            elif mode == "done" and s:
+                errs.append(f"{where}: 來源後還有文字：{s[:30]}")
+        for k in REQUIRED:
+            if not meta.get(k):
+                errs.append(f"{where}: 缺欄位 {k}")
+        t, ans = meta.get("題型", ""), meta.get("答案", "").replace(" ", "")
+        if t and t not in TYPES:
+            errs.append(f"{where}: 題型應為 單選/多選/是非，得到 {t}")
+        if meta.get("科目") and meta["科目"] not in SUBJECTS:
+            errs.append(f"{where}: 科目錯誤 {meta['科目']}")
+        cm = CODE_RE.match(meta.get("堂次", ""))
+        if not cm:
+            errs.append(f"{where}: 堂次缺 CODE")
+        if not stem:
+            errs.append(f"{where}: 題幹空白")
+        if not expl or not "".join(expl):
+            errs.append(f"{where}: 缺解析")
+        if not src:
+            errs.append(f"{where}: 缺來源")
+        if not re.fullmatch(r"\d+", meta.get("重複", "")):
+            errs.append(f"{where}: 重複應為整數")
+        if bank == "共筆" and not meta.get("方向"):
+            errs.append(f"{where}: 共筆題缺 方向")
+        if bank == "共筆" and cm and stem:
+            r = copy_ratio("".join(stem), cm.group(1))
+            if r >= COPY_RATIO:
+                warns.append(f"{where}: 題幹 {r:.0%} 與考古原文重疊，請換角度重寫")
+        keys = [o["k"] for o in opts]
+        if t == "是非":
+            if opts:
+                errs.append(f"{where}: 是非題不應有選項")
+            if ans not in ("O", "X"):
+                errs.append(f"{where}: 是非題答案應為 O/X，得到 {ans}")
+        elif t in ("單選", "多選"):
+            if len(opts) < 2:
+                errs.append(f"{where}: 選項少於 2 個")
+            if keys != [chr(65 + j) for j in range(len(keys))]:
+                errs.append(f"{where}: 選項字母不連續 {keys}")
+            if not ans or any(c not in keys for c in ans):
+                errs.append(f"{where}: 答案 {ans} 不在選項 {keys}")
+            if t == "單選" and len(ans) != 1:
+                errs.append(f"{where}: 單選答案應只有一個字母")
+            if t == "多選" and len(ans) < 1:
+                errs.append(f"{where}: 多選缺答案")
+        qs.append({
+            "id": qid, "bank": bank, "type": t, "subject": meta.get("科目", ""),
+            "lecture": meta.get("堂次", ""), "code": cm.group(0) if cm else "",
+            "origin": meta.get("出處", ""), "repeat": int(meta.get("重複", "0") or 0)
+            if meta.get("重複", "").isdigit() else 0,
+            "direction": meta.get("方向", ""), "answer": ans,
+            "stem": "\n".join(stem), "options": opts,
+            "explain": "\n".join(expl), "source": src,
+        })
+    return qs, errs, warns
+
+
+def load_secrets():
+    if SECRETS.exists():
+        return json.loads(SECRETS.read_text(encoding="utf-8"))
+    alpha = "abcdefghjkmnpqrstuvwxyz23456789"
+    pw = "-".join("".join(secrets.choice(alpha) for _ in range(5)) for _ in range(2))
+    sec = {"password": pw, "salt": base64.b64encode(os.urandom(16)).decode(),
+           "syncToken": secrets.token_urlsafe(24)}
+    SECRETS.write_text(json.dumps(sec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.chmod(SECRETS, 0o600)
+    print(f"已產生 {SECRETS}（密碼 {pw}）")
+    return sec
+
+
+def encrypt(payload, sec):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    salt = base64.b64decode(sec["salt"])
+    key = hashlib.pbkdf2_hmac("sha256", sec["password"].encode("utf-8"), salt, ITER, 32)
+    iv = os.urandom(12)
+    ct = AESGCM(key).encrypt(iv, json.dumps(payload, ensure_ascii=False).encode("utf-8"), None)
+    b = lambda x: base64.b64encode(x).decode()
+    return {"v": 1, "iter": ITER, "salt": sec["salt"], "iv": b(iv), "ct": b(ct)}
+
+
+def main():
+    args = sys.argv[1:]
+    check_only = "--check" in args
+    files = [pathlib.Path(a).resolve() for a in args if not a.startswith("--")]
+    if not files:
+        files = sorted(BANK.rglob("*.md"))
+    allq, allerr, seen = [], [], {}
+    for f in files:
+        qs, errs, warns = parse_file(f)
+        for q in qs:
+            if q["id"] in seen:
+                errs.append(f"{f.name} {q['id']}: ID 與 {seen[q['id']]} 重複")
+            seen[q["id"]] = f.name
+        types = {t: sum(q["type"] == t for q in qs) for t in TYPES}
+        print(f"[{'ERROR' if errs else ('WARN' if warns else 'OK')}] {f.relative_to(ROOT) if ROOT in f.parents else f}："
+              f"{len(qs)} 題 " + " ".join(f"{k}={v}" for k, v in types.items()))
+        for e in errs + warns:
+            print("    -", e)
+        allq += qs
+        allerr += errs
+    if allerr:
+        sys.exit(f"共 {len(allerr)} 個 ERROR")
+    if not check_only:
+        OUT.parent.mkdir(exist_ok=True)
+        sec = load_secrets()
+        enc = encrypt({"questions": allq, "syncToken": sec["syncToken"]}, sec)
+        OUT.write_text("window.ENC = " + json.dumps(enc) + ";\n", encoding="utf-8")
+        old = ROOT / "data" / "questions.js"   # 舊版明文輸出，避免誤傳上 GitHub
+        if old.exists():
+            old.unlink()
+        by = {}
+        for q in allq:
+            by.setdefault((q["subject"], q["bank"]), 0)
+            by[(q["subject"], q["bank"])] += 1
+        print(f"輸出 {OUT}：共 {len(allq)} 題", {f"{s}/{b}": n for (s, b), n in sorted(by.items())})
+
+
+if __name__ == "__main__":
+    main()

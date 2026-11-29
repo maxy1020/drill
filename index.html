@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大五上刷題｜生死學・放射線學</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-subject="生死學" class="locked">
+<div class="gate" id="gate">
+  <form class="gate-card" id="gateForm">
+    <h1 class="brand">大五上刷題</h1>
+    <label for="gatePw">輸入密碼解鎖題庫</label>
+    <input type="password" id="gatePw" autocomplete="current-password" required>
+    <button class="primary wide" id="gateBtn">解鎖</button>
+    <p class="gate-msg" id="gateMsg" aria-live="polite">這台裝置解鎖一次就會記住，之後不用再輸入。</p>
+  </form>
+</div>
+<header class="bar">
+  <h1 class="brand">大五上刷題</h1>
+  <div class="seg" role="radiogroup" aria-label="科目" id="subjectSeg">
+    <button role="radio" data-v="生死學">生死學</button>
+    <button role="radio" data-v="放射線學上">放射線學</button>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="題庫" id="bankSeg">
+    <button role="radio" data-v="考古">考古精選</button>
+    <button role="radio" data-v="共筆">共筆重點</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <details id="filters" open>
+      <summary>範圍與模式</summary>
+      <fieldset>
+        <legend>堂次</legend>
+        <div class="chips" id="lectureChips"></div>
+        <div class="chip-actions">
+          <button class="link" id="allLectures">全選</button>
+          <button class="link" id="noLectures">全不選</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>出題順序</legend>
+        <label class="radio"><input type="radio" name="mode" value="random" checked> 隨機</label>
+        <label class="radio"><input type="radio" name="mode" value="order"> 依堂次順序</label>
+        <label class="radio"><input type="radio" name="mode" value="wrong"> 只刷錯過的題</label>
+        <label class="radio"><input type="radio" name="mode" value="star"> 只刷標記的題</label>
+        <label class="radio"><input type="radio" name="mode" value="fresh"> 只刷還沒做過的</label>
+      </fieldset>
+      <button class="primary wide" id="startBtn">用這個範圍開始</button>
+    </details>
+    <section class="stats" id="stats" aria-live="polite"></section>
+    <details class="sync" id="syncBox">
+      <summary>跨裝置同步 <span class="sync-dot" id="syncDot" data-s="off"></span><span class="sync-state" id="syncState">未開啟</span></summary>
+      <div id="syncOffView">
+        <p class="hint">每台裝置輸入同一組同步碼，作答紀錄和標記就會自動合併。第一台裝置按「產生新同步碼」，其他裝置輸入同一組。</p>
+        <div class="sync-row">
+          <input id="syncInput" placeholder="輸入同步碼" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button class="primary" id="syncJoin">連結</button>
+        </div>
+        <button class="link" id="syncNew">產生新同步碼</button>
+      </div>
+      <div id="syncOnView" hidden>
+        <p class="hint">這台裝置的同步碼：</p>
+        <p class="sync-code" id="syncCode"></p>
+        <div class="chip-actions">
+          <button class="link" id="syncCopy">複製同步連結</button>
+          <button class="link" id="syncNow">立即同步</button>
+          <button class="link" id="syncOff">這台停止同步</button>
+        </div>
+        <p class="hint">同步碼等於你的帳號，別貼到班群；拿到的人會看到並改到你的紀錄。</p>
+      </div>
+      <p class="hint" id="syncMsg" aria-live="polite"></p>
+    </details>
+    <button class="link danger" id="resetBtn">清除這台裝置的作答紀錄</button>
+  </aside>
+
+  <main class="stage">
+    <div class="progress" id="progress"></div>
+    <article class="card" id="card" tabindex="-1"></article>
+    <nav class="nav">
+      <button id="prevBtn">上一題</button>
+      <button id="starBtn" aria-pressed="false">標記</button>
+      <button class="primary" id="nextBtn">下一題</button>
+    </nav>
+    <p class="keys">鍵盤：1–6 或 A–F 選答案、O/X 答是非題、Enter 送出或下一題、← 上一題、S 標記</p>
+  </main>
+</div>
+
+<script src="config.js"></script>
+<script src="merge.js"></script>
+<script src="data/questions.enc.js"></script>
+<script src="app.js"></script>
+<script src="gate.js"></script>
+</body>
+</html>
