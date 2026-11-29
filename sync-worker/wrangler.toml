@@ -5,4 +5,4 @@ compatibility_date = "2025-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "drill-sync"
-database_id = "REPLACE_AFTER_D1_CREATE"
+database_id = "52d8377c-2ac0-432f-a2eb-03a5cdaaf032"
