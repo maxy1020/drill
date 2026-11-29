@@ -23,7 +23,8 @@
     window.QUESTIONS = data.questions;
     $("#gate").hidden = true;
     document.body.classList.remove("locked");
-    window.startDrill(data.questions, { token: data.syncToken, url: (window.DRILL_CONFIG || {}).syncUrl });
+    const c = window.DRILL_CONFIG || {};
+    window.startDrill(data.questions, { token: data.syncToken, url: c.syncUrl, code: c.syncCode || data.syncCode });
   }
 
   if (!E) return msg("找不到題庫檔（data/questions.enc.js）。");

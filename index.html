@@ -56,24 +56,8 @@
     <section class="stats" id="stats" aria-live="polite"></section>
     <details class="sync" id="syncBox">
       <summary>跨裝置同步 <span class="sync-dot" id="syncDot" data-s="off"></span><span class="sync-state" id="syncState">未開啟</span></summary>
-      <div id="syncOffView">
-        <p class="hint">每台裝置輸入同一組同步碼，作答紀錄和標記就會自動合併。第一台裝置按「產生新同步碼」，其他裝置輸入同一組。</p>
-        <div class="sync-row">
-          <input id="syncInput" placeholder="輸入同步碼" autocomplete="off" autocapitalize="characters" spellcheck="false">
-          <button class="primary" id="syncJoin">連結</button>
-        </div>
-        <button class="link" id="syncNew">產生新同步碼</button>
-      </div>
-      <div id="syncOnView" hidden>
-        <p class="hint">這台裝置的同步碼：</p>
-        <p class="sync-code" id="syncCode"></p>
-        <div class="chip-actions">
-          <button class="link" id="syncCopy">複製同步連結</button>
-          <button class="link" id="syncNow">立即同步</button>
-          <button class="link" id="syncOff">這台停止同步</button>
-        </div>
-        <p class="hint">同步碼等於你的帳號，別貼到班群；拿到的人會看到並改到你的紀錄。</p>
-      </div>
+      <p class="hint">任何裝置輸入密碼解鎖後，作答紀錄和標記會自動同步：每次作答後、切回這個分頁時都會同步。</p>
+      <button class="link" id="syncNow">立即同步</button>
       <p class="hint" id="syncMsg" aria-live="polite"></p>
     </details>
     <button class="link danger" id="resetBtn">清除這台裝置的作答紀錄</button>

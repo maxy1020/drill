@@ -3,7 +3,7 @@
 網站經 Playwright 攔截以 https://drill.test/ 提供（不需要開本機伺服器）。
 用法：python3 scripts/smoke_test.py [截圖資料夾] [--sync http://localhost:8787]
   --sync：同時測兩台裝置同步（先在 sync-worker/ 跑 npx wrangler dev --local --port 8787）"""
-import json, sys, time, pathlib, mimetypes
+import json, sys, time, pathlib, mimetypes, secrets
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -13,7 +13,9 @@ if sync_url: del args[args.index("--sync"):args.index("--sync") + 2]
 out = pathlib.Path(args[0] if args else "/tmp")
 PW = json.loads((ROOT / "scripts" / "secrets.json").read_text())["password"]
 url = "https://drill.test/index.html"
+TEST_CODE = "TEST-" + secrets.token_hex(6).upper()
 fails = []
+print("測試同步碼", TEST_CODE)
 def check(cond, msg):
     print(("PASS " if cond else "FAIL ") + msg)
     if not cond: fails.append(msg)
@@ -28,9 +30,10 @@ def serve(route):
 def new_ctx(b, **kw):
     ctx = b.new_context(**kw)
     ctx.route("https://drill.test/**", serve)
+    # 測試用自己的隨機同步碼，不會動到真正的紀錄；沒給 --sync 時完全不連同步伺服器
     if sync_url:   # 公開網頁不能直接連 localhost（Chrome Private Network Access），用 https://sync.test 轉送
         ctx.route("https://sync.test/**", lambda r: r.fulfill(response=r.fetch(url=r.request.url.replace("https://sync.test", sync_url))))
-        ctx.add_init_script("window.DRILL_CONFIG={syncUrl:'https://sync.test'}")
+    ctx.add_init_script(f"window.DRILL_CONFIG={{syncUrl:{json.dumps('https://sync.test' if sync_url else '')},syncCode:{json.dumps(TEST_CODE)}}}")
     return ctx
 
 def unlock(pg, target=url):
@@ -114,38 +117,30 @@ with sync_playwright() as p:
     if sync_url:
         A, B = pg, new_ctx(b, viewport={"width": 1024, "height": 1366}).new_page()   # B 當平板
         B.on("pageerror", lambda e: errs.append(str(e)))
-        A.click("#syncBox summary"); A.click("#syncNew")
-        A.wait_for_function("document.querySelector('#syncState').textContent.startsWith('已同步')", timeout=10000)
-        code = A.text_content("#syncCode")
-        check(len(code) == 19, f"產生同步碼 {code}")
-        a_done = A.evaluate("Object.keys(JSON.parse(localStorage.getItem('drill-v1')).rec).length")
-        unlock(B, url + "#sync=" + code)
-        B.wait_for_function("document.querySelector('#syncState').textContent.startsWith('已同步')", timeout=10000)
-        check("#sync" not in B.url, "同步連結開啟後網址列的同步碼被移除")
-        B.click("#syncBox summary")
-        b_done = B.evaluate("Object.keys(JSON.parse(localStorage.getItem('drill-v1')).rec).length")
-        check(b_done == a_done and a_done > 0, f"平板用同步連結後拿到同樣的作答紀錄（A {a_done} 題、B {b_done} 題）")
+        synced = "document.querySelector('#syncState').textContent.startsWith('已同步')"
+        recs = "Object.keys(JSON.parse(localStorage.getItem('drill-v1')).rec).length"
+        A.click("#syncBox summary"); A.click("#syncNow"); A.wait_for_function(synced, timeout=10000)
+        a_done = A.evaluate(recs)
+        unlock(B)   # 只輸入密碼，不用設定同步碼
+        B.wait_for_function(f"{synced} && {recs} === {a_done}", timeout=10000)
+        check(a_done > 0, f"平板只輸入密碼就自動拿到同樣的作答紀錄（{a_done} 題）")
         B.click(f'#subjectSeg button[data-v="{subj}"]'); B.click(f'#bankSeg button[data-v="{bank}"]')
         B.check('input[value="order"]'); B.click("#startBtn")
         B.click(".opt >> nth=0")
         if B.query_selector("#submitBtn"): B.click("#submitBtn")
-        B.click("#nextBtn"); B.click("#starBtn")   # 第 2 題加標記
-        B.wait_for_timeout(2500)
-        B.wait_for_function("document.querySelector('#syncState').textContent.startsWith('已同步')", timeout=10000)
-        A.click("#syncNow")
+        B.click("#nextBtn"); B.click("#starBtn")
+        B.wait_for_timeout(2500); B.wait_for_function(synced, timeout=10000)
+        A.evaluate("document.dispatchEvent(new Event('visibilitychange'))")   # 模擬切回電腦的分頁
         A.wait_for_function("Object.values(JSON.parse(localStorage.getItem('drill-v1')).star).filter(s=>s.on).length === 2", timeout=10000)
-        check(True, "平板新加的標記同步回電腦")
+        check(True, "平板新加的標記在切回電腦分頁時同步回來")
         A.click("#resetBtn"); A.click("#resetBtn")
-        A.wait_for_timeout(500)
-        A.wait_for_function("document.querySelector('#syncState').textContent.startsWith('已同步')", timeout=10000)
-        B.click("#syncNow")
-        B.wait_for_function("Object.keys(JSON.parse(localStorage.getItem('drill-v1')).rec).length === 0", timeout=10000)
+        A.wait_for_timeout(500); A.wait_for_function(synced, timeout=10000)
+        B.click("#syncBox summary"); B.click("#syncNow")
+        B.wait_for_function(f"{recs} === 0", timeout=10000)
         check(True, "電腦清除紀錄後，平板同步也清空")
-        B.click("#syncOff")
-        check(B.is_visible("#syncInput"), "停止同步後回到輸入同步碼畫面")
         bad = new_ctx(b).new_page()
         bad.route("https://sync.test/**", lambda r: r.abort())
-        unlock(bad); bad.click("#syncBox summary"); bad.fill("#syncInput", "ABCD-EFGH"); bad.click("#syncJoin")
+        unlock(bad)
         bad.wait_for_function("document.querySelector('#syncState').textContent === '未同步'", timeout=10000)
         check("連不到同步伺服器" in bad.text_content("#syncMsg"), "伺服器連不上時顯示離線提示")
     m = new_ctx(b, viewport={"width": 390, "height": 844}, is_mobile=True).new_page()

@@ -2,7 +2,6 @@
 window.startDrill = (ALL, cfg) => {
   "use strict";
   const KEY = "drill-v1";
-  const SYNC_KEY = "drill-sync-code";
   const store = load();
   const $ = (s) => document.querySelector(s);
 
@@ -280,7 +279,7 @@ window.startDrill = (ALL, cfg) => {
   // ---- 跨裝置同步 ----
   const resetLabel = () => (Sync.code ? "清除作答紀錄（所有同步裝置）" : "清除這台裝置的作答紀錄");
   const Sync = {
-    code: localStorage.getItem(SYNC_KEY) || "",
+    code: cfg.code || "",
     timer: 0, busy: false, again: false, first: true,
     soon(ms = 1500) {
       if (!this.code) return;
@@ -318,49 +317,15 @@ window.startDrill = (ALL, cfg) => {
     $("#syncState").textContent = s === "ok" ? `${t} ${new Date().toTimeString().slice(0, 5)}` : t;
     $("#syncMsg").textContent = msg;
   }
-  function showSync() {
-    $("#syncOffView").hidden = !!Sync.code;
-    $("#syncOnView").hidden = !Sync.code;
-    $("#syncCode").textContent = Sync.code;
-    $("#resetBtn").textContent = resetLabel();
-    if (!Sync.code) status("off");
-  }
-  const normCode = (s) => s.toUpperCase().replace(/\s+/g, "");
-  function link(code) {
-    code = normCode(code);
-    if (!/^[A-Z0-9-]{8,64}$/.test(code)) {
-      $("#syncMsg").textContent = "同步碼至少 8 個字，只能用英文字母、數字和「-」。"; return;
-    }
-    Sync.code = code; localStorage.setItem(SYNC_KEY, code); Sync.first = true;
-    showSync(); Sync.run();
-  }
-  function newCode() {
-    const a = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint8Array(16));
-    return [0, 4, 8, 12].map((i) => [...r.slice(i, i + 4)].map((x) => a[x % a.length]).join("")).join("-");
-  }
-  $("#syncJoin").addEventListener("click", () => link($("#syncInput").value));
-  $("#syncInput").addEventListener("keydown", (e) => { if (e.key === "Enter") link($("#syncInput").value); });
-  $("#syncNew").addEventListener("click", () => link(newCode()));
   $("#syncNow").addEventListener("click", () => Sync.run());
-  $("#syncOff").addEventListener("click", () => {
-    Sync.code = ""; localStorage.removeItem(SYNC_KEY); showSync();
-    $("#syncMsg").textContent = "這台裝置已停止同步，紀錄仍保留在這台裝置上。";
-  });
-  $("#syncCopy").addEventListener("click", async () => {
-    const url = location.href.split("#")[0] + "#sync=" + Sync.code;
-    try { await navigator.clipboard.writeText(url); $("#syncMsg").textContent = "已複製。在平板打開這個連結、輸入密碼，就會自動連上同一組紀錄。"; }
-    catch { $("#syncMsg").textContent = url; }
-  });
   document.addEventListener("visibilitychange", () => {
     if (!Sync.code) return;
     if (document.visibilityState === "hidden") { clearTimeout(Sync.timer); Sync.run(true); }
     else Sync.run();   // 回到這個分頁時，抓別台裝置的新紀錄
   });
 
-  const hashCode = (location.hash.match(/sync=([A-Za-z0-9-]+)/) || [])[1];
-  if (hashCode) history.replaceState(null, "", location.pathname + location.search);
   refreshAll();
   start();
-  showSync();
-  if (hashCode && normCode(hashCode) !== Sync.code) link(hashCode); else if (Sync.code) Sync.run();
+  $("#resetBtn").textContent = resetLabel();
+  if (Sync.code) Sync.run(); else status("off");
 };

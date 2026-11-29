@@ -2,7 +2,7 @@
 """解析 題庫/**/*.md，檢查格式，加密後輸出 data/questions.enc.js。
 
 題目以密碼加密（PBKDF2-SHA256 → AES-256-GCM），公開的 GitHub repo 裡只有密文；
-網頁輸入密碼後在瀏覽器解密。密碼、鹽、同步 token 存在 scripts/secrets.json（不進 git），
+網頁輸入密碼後在瀏覽器解密。密碼、鹽、同步 token、同步碼（只有一個使用者，所有裝置共用）存在 scripts/secrets.json（不進 git），
 第一次執行會自動產生。換密碼：改 secrets.json 的 password 再跑一次。
 
 用法：
@@ -145,13 +145,22 @@ def parse_file(path):
     return qs, errs, warns
 
 
+def new_sync_code():
+    a = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    return "-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(4))
+
+
 def load_secrets():
     if SECRETS.exists():
-        return json.loads(SECRETS.read_text(encoding="utf-8"))
+        sec = json.loads(SECRETS.read_text(encoding="utf-8"))
+        if "syncCode" not in sec:   # 舊版 secrets.json 沒有同步碼 → 補上
+            sec["syncCode"] = new_sync_code()
+            SECRETS.write_text(json.dumps(sec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return sec
     alpha = "abcdefghjkmnpqrstuvwxyz23456789"
     pw = "-".join("".join(secrets.choice(alpha) for _ in range(5)) for _ in range(2))
     sec = {"password": pw, "salt": base64.b64encode(os.urandom(16)).decode(),
-           "syncToken": secrets.token_urlsafe(24)}
+           "syncToken": secrets.token_urlsafe(24), "syncCode": new_sync_code()}
     SECRETS.write_text(json.dumps(sec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.chmod(SECRETS, 0o600)
     print(f"已產生 {SECRETS}（密碼 {pw}）")
@@ -193,7 +202,7 @@ def main():
     if not check_only:
         OUT.parent.mkdir(exist_ok=True)
         sec = load_secrets()
-        enc = encrypt({"questions": allq, "syncToken": sec["syncToken"]}, sec)
+        enc = encrypt({"questions": allq, "syncToken": sec["syncToken"], "syncCode": sec["syncCode"]}, sec)
         OUT.write_text("window.ENC = " + json.dumps(enc) + ";\n", encoding="utf-8")
         old = ROOT / "data" / "questions.js"   # 舊版明文輸出，避免誤傳上 GitHub
         if old.exists():

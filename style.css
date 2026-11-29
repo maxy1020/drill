@@ -136,11 +136,11 @@ body.locked .bar, body.locked .layout { display: none; }
 .gate-card .brand { margin: 0 0 8px; font-size: 1.5rem; }
 .gate-card label { font-size: .92rem; color: var(--muted); }
 .gate-msg { font-size: .85rem; color: var(--muted); margin: 4px 0 0; min-height: 1.4em; }
-input[type="password"], .sync-row input {
+input[type="password"] {
   font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 10px; width: 100%; min-width: 0;
 }
-input[type="password"]:focus, .sync-row input:focus { border-color: var(--accent); outline: none; }
+input[type="password"]:focus { border-color: var(--accent); outline: none; }
 
 /* 跨裝置同步 */
 .sync { background: var(--box); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font-size: .88rem; }
@@ -151,10 +151,6 @@ input[type="password"]:focus, .sync-row input:focus { border-color: var(--accent
 .sync-dot[data-s="busy"] { background: var(--accent); }
 .sync-dot[data-s="err"] { background: var(--bad); }
 .sync .hint { color: var(--muted); margin: 8px 0; }
-.sync-row { display: flex; gap: 8px; margin-bottom: 8px; }
-.sync-row input { text-transform: uppercase; letter-spacing: .04em; }
-.sync-row button { padding: 8px 14px; flex: none; }
-.sync-code { font: 600 1.05rem/1.4 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .06em; margin: 0 0 8px; user-select: all; word-break: break-all; }
 
 /* 手機版放最後，才能蓋過上面的 .side 規則 */
 @media (max-width: 860px) {
