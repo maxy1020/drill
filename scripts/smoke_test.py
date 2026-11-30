@@ -90,9 +90,9 @@ with sync_playwright() as p:
     pg.keyboard.press("Enter"); pg.click("#cardNext")   # 翻面後點卡片裡的「下一題」
     check("第 5 /" in pg.text_content("#progress"), "Anki：點卡片裡的「下一題」到下一張")
     ak = pg.evaluate("Object.entries(JSON.parse(localStorage.getItem('drill-v1')).rec).filter(([k])=>k.startsWith('AK-')).map(([k,v])=>v.last)")
-    check(sorted(ak) == [False, True, True, True], f"Anki：自評結果寫入紀錄，沒按的當作記得 {ak}")
+    check(sorted(ak) == [False, False, False, True], f"Anki：自評結果寫入紀錄，沒按的當作不記得 {ak}")
     pg.check('input[value="wrong"]'); pg.click("#startBtn")
-    check("第 1 / 1 張" in pg.text_content("#progress"), "Anki：只刷錯過的題 → 出現剛剛不記得的那張")
+    check("第 1 / 3 張" in pg.text_content("#progress"), "Anki：只刷錯過的題 → 出現不記得＋沒自評的 3 張")
     for subj, pre in [("麻醉學", "ANE"), ("生死學", "SD"), ("放射線學", "RAD")]:
         pg.click(f'#subjActions button:has-text("只選{subj}")')
         on = pg.eval_on_selector_all('#lectureChips .chip[aria-pressed="true"]', "bs => bs.map(b => b.title.split(' ')[0])")

@@ -191,7 +191,7 @@ window.startDrill = (ALL, cfg) => {
         ? `<p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "記得" : "不記得，之後用「只刷錯過的題」再複習"}</p>
            <p class="src">${esc(q.tags || "")}${rec ? `｜這張你翻過 ${rec.n} 次、記得 ${rec.ok} 次` : ""}</p>`
         : `<div class="rate"><button class="opt rate-next" id="cardNext">下一題</button><button class="opt" id="okBtn">記得</button><button class="opt" id="badBtn">不記得</button></div>
-           <p class="src">直接按 Enter 或「下一題」就當作記得；只有不記得的才需要按。</p>`;
+           <p class="src">直接按 Enter 或「下一題」就當作不記得（之後「只刷錯過的題」會再出現）；確定記得的才按「記得」。</p>`;
       html += `</section>`;
     }
     $("#card").innerHTML = html;
@@ -298,10 +298,10 @@ window.startDrill = (ALL, cfg) => {
   function go(d) {
     const n = idx + d;
     if (n < 0 || n > deck.length) return;
-    // 字卡翻面後沒有自評就往下 → 當作「記得」；只有特別按「不記得」的才進錯題
+    // 字卡翻面後沒有自評就往下 → 當作「不記得」；只有特別按「記得」的才不進錯題
     const q = deck[idx];
     if (d > 0 && q && q.type === "字卡" && flips[idx] && !sess[idx]) {
-      sess[idx] = { pick: [], ok: true }; record(q, true); renderStats();
+      sess[idx] = { pick: [], ok: false }; record(q, false); renderStats();
     }
     idx = n; render(); $("#card").focus({ preventScroll: true });
     if (window.matchMedia("(max-width: 860px)").matches) $(".stage").scrollIntoView({ block: "start" });
