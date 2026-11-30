@@ -58,7 +58,8 @@ legend { font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
 .chip { font-size: .8rem; border: 1px solid var(--line); background: var(--paper); border-radius: 6px; padding: 3px 8px; text-align: left; }
 .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 .chip small { color: var(--muted); margin-left: 4px; }
-.chip-actions { margin-top: 6px; display: flex; gap: 14px; }
+.chip-actions { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.chip-subj { display: contents; }
 .radio { display: block; font-size: .92rem; padding: 2px 0; }
 .link { border: 0; background: none; padding: 0; color: var(--accent); font-size: .85rem; text-decoration: underline; text-underline-offset: 3px; }
 .link.danger { color: var(--muted); align-self: flex-start; }

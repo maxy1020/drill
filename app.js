@@ -80,6 +80,19 @@ window.startDrill = (ALL, cfg) => {
       });
       box.appendChild(b);
     }
+    const sa = $("#subjActions");
+    sa.innerHTML = "";
+    if (isAnki()) {
+      for (const subj of SUBJ_ORDER) {
+        const b = document.createElement("button");
+        b.className = "link"; b.textContent = "只選" + subj.replace("線學上", "線學");
+        b.addEventListener("click", () => {
+          prefs.lectures[poolKey()] = lectureList().filter((l) => l.group === subj).map((l) => l.code);
+          save(); renderChips(); renderStats();
+        });
+        sa.appendChild(b);
+      }
+    }
     if (!box.children.length) box.innerHTML = `<p class="empty">這個題庫還沒有題目。</p>`;
   }
 
@@ -177,7 +190,8 @@ window.startDrill = (ALL, cfg) => {
       html += done
         ? `<p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "記得" : "不記得，之後用「只刷錯過的題」再複習"}</p>
            <p class="src">${esc(q.tags || "")}${rec ? `｜這張你翻過 ${rec.n} 次、記得 ${rec.ok} 次` : ""}</p>`
-        : `<div class="rate"><button class="opt" id="okBtn">記得</button><button class="opt" id="badBtn">不記得</button></div>`;
+        : `<div class="rate"><button class="opt" id="okBtn">記得</button><button class="opt" id="badBtn">不記得</button></div>
+           <p class="src">直接按 Enter 或「下一題」就當作記得；只有不記得的才需要按。</p>`;
       html += `</section>`;
     }
     $("#card").innerHTML = html;
@@ -190,7 +204,7 @@ window.startDrill = (ALL, cfg) => {
   function flip() {
     if (flips[idx] || sess[idx]) return;
     flips[idx] = true; render();
-    const ob = $("#okBtn"); if (ob) ob.focus({ preventScroll: true });
+    $("#nextBtn").focus({ preventScroll: true });
   }
   function rate(ok) {
     const q = deck[idx];
@@ -283,6 +297,11 @@ window.startDrill = (ALL, cfg) => {
   function go(d) {
     const n = idx + d;
     if (n < 0 || n > deck.length) return;
+    // 字卡翻面後沒有自評就往下 → 當作「記得」；只有特別按「不記得」的才進錯題
+    const q = deck[idx];
+    if (d > 0 && q && q.type === "字卡" && flips[idx] && !sess[idx]) {
+      sess[idx] = { pick: [], ok: true }; record(q, true); renderStats();
+    }
     idx = n; render(); $("#card").focus({ preventScroll: true });
     if (window.matchMedia("(max-width: 860px)").matches) $(".stage").scrollIntoView({ block: "start" });
   }
@@ -317,7 +336,8 @@ window.startDrill = (ALL, cfg) => {
     const k = e.key.toUpperCase();
     if (q.type === "字卡" && !sess[idx] && idx < deck.length) {
       if (k === " " || (k === "ENTER" && (e.target.tagName !== "BUTTON" || e.target.id === "nextBtn"))) {
-        if (!flips[idx]) { e.preventDefault(); return flip(); }
+        e.preventDefault();
+        return flips[idx] ? go(1) : flip();   // Enter：翻面 → 下一張
       }
       if (flips[idx] && (k === "1" || k === "O")) return rate(true);
       if (flips[idx] && (k === "2" || k === "X")) return rate(false);

@@ -80,10 +80,21 @@ with sync_playwright() as p:
     check("不記得" in pg.text_content(".verdict"), "Anki：按 2 記為不記得")
     pg.keyboard.press("Enter"); pg.click("#flipBtn"); pg.click("#okBtn")
     check(pg.text_content(".verdict") == "記得", "Anki：按「記得」")
+    pg.keyboard.press("Enter")                     # 下一張
+    pg.keyboard.press("Enter")                     # 翻面
+    check(pg.is_visible(".fc-back"), "Anki：Enter 翻面")
+    pg.keyboard.press("Enter")                     # 沒自評直接下一張
+    check("第 4 /" in pg.text_content("#progress") and pg.query_selector(".fc-back") is None, "Anki：翻面後再按 Enter 直接到下一張")
     ak = pg.evaluate("Object.entries(JSON.parse(localStorage.getItem('drill-v1')).rec).filter(([k])=>k.startsWith('AK-')).map(([k,v])=>v.last)")
-    check(sorted(ak) == [False, True], f"Anki：自評結果寫入紀錄 {ak}")
+    check(sorted(ak) == [False, True, True], f"Anki：自評結果寫入紀錄，沒按的當作記得 {ak}")
     pg.check('input[value="wrong"]'); pg.click("#startBtn")
     check("第 1 / 1 張" in pg.text_content("#progress"), "Anki：只刷錯過的題 → 出現剛剛不記得的那張")
+    for subj, pre in [("麻醉學", "ANE"), ("生死學", "SD"), ("放射線學", "RAD")]:
+        pg.click(f'#subjActions button:has-text("只選{subj}")')
+        on = pg.eval_on_selector_all('#lectureChips .chip[aria-pressed="true"]', "bs => bs.map(b => b.title.split(' ')[0])")
+        check(on and all(c.startswith(pre) for c in on) and len(on) == pg.evaluate(f"new Set(QUESTIONS.filter(q=>q.bank==='字卡'&&q.code.startsWith('{pre}')).map(q=>q.code)).size"),
+              f"Anki：「只選{subj}」只選到 {len(on)} 堂 {pre}")
+    pg.click("#allLectures")
     pg.check('input[value="random"]')
     pg.click('#subjectSeg button[data-v="生死學"]')
     check(pg.is_visible("#bankSeg"), "切回生死學後題庫切換回來")
