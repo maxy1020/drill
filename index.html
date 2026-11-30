@@ -24,6 +24,7 @@
   <div class="seg" role="radiogroup" aria-label="科目" id="subjectSeg">
     <button role="radio" data-v="生死學">生死學</button>
     <button role="radio" data-v="放射線學上">放射線學</button>
+    <button role="radio" data-v="Anki">Anki 三科字卡</button>
   </div>
   <div class="seg" role="radiogroup" aria-label="題庫" id="bankSeg">
     <button role="radio" data-v="考古">考古精選</button>
@@ -64,6 +65,7 @@
   </aside>
 
   <main class="stage">
+    <p class="ai-note" id="aiNote" hidden>Anki 三科字卡（生死學・放射線學・麻醉學，660 張）由 A社（Anthropic Claude）根據逐字稿、B11 共筆與考古方向生成。看正面 → 翻面 → 自評「記得／不記得」；不記得的之後可以用「只刷錯過的題」複習。</p>
     <div class="progress" id="progress"></div>
     <article class="card" id="card" tabindex="-1"></article>
     <nav class="nav">
@@ -71,7 +73,7 @@
       <button id="starBtn" aria-pressed="false">標記</button>
       <button class="primary" id="nextBtn">下一題</button>
     </nav>
-    <p class="keys">鍵盤：1–6 或 A–F 選答案、O/X 答是非題、Enter 送出或下一題、← 上一題、S 標記</p>
+    <p class="keys">鍵盤：1–6 或 A–F 選答案、O/X 答是非題、Enter 送出或下一題、← 上一題、S 標記；字卡：空白鍵翻面、1 記得、2 不記得</p>
   </main>
 </div>
 

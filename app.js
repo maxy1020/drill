@@ -5,7 +5,7 @@ window.startDrill = (ALL, cfg) => {
   const store = load();
   const $ = (s) => document.querySelector(s);
 
-  let deck = [], idx = 0, sess = [], picks = new Set();
+  let deck = [], idx = 0, sess = [], flips = [], picks = new Set();
 
   function load() {
     try {
@@ -24,16 +24,22 @@ window.startDrill = (ALL, cfg) => {
 
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  const poolKey = () => `${prefs.subject}|${prefs.bank}`;
-  const pool = () => ALL.filter((q) => q.subject === prefs.subject && q.bank === prefs.bank);
+  const isAnki = () => prefs.subject === "Anki";
+  const poolKey = () => (isAnki() ? "Anki" : `${prefs.subject}|${prefs.bank}`);
+  const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && q.bank === prefs.bank));
+  // Anki 字卡內容是 HTML（<b>、<br>、<small>）：先全部跳脫，再只放回這幾個標籤
+  const unent = (s) => s.replace(/&(lt|gt|amp|quot);/g, (m, k) => ({ lt: "<", gt: ">", amp: "&", quot: '"' }[k]));
+  const safe = (s) => esc(unent(s)).replace(/&lt;(\/?)(b|strong|i|em|u|br|small|sub|sup)\s*\/?&gt;/gi, "<$1$2>");
+  const SUBJ_ORDER = ["生死學", "放射線學上", "麻醉學"];
 
   function lectureList() {
     const m = new Map();
     for (const q of pool()) {
-      const e = m.get(q.code) || { code: q.code, name: q.lecture, n: 0 };
+      const e = m.get(q.code) || { code: q.code, name: q.lecture, group: q.origin, n: 0 };
       e.n++; m.set(q.code, e);
     }
-    return [...m.values()].sort((a, b) => a.code.localeCompare(b.code));
+    const g = (l) => (isAnki() ? SUBJ_ORDER.indexOf(l.group) : 0);
+    return [...m.values()].sort((a, b) => g(a) - g(b) || a.code.localeCompare(b.code));
   }
   function selected() {
     const all = lectureList().map((l) => l.code);
@@ -55,7 +61,14 @@ window.startDrill = (ALL, cfg) => {
     const sel = new Set(selected());
     const box = $("#lectureChips");
     box.innerHTML = "";
+    let group = "";
     for (const l of lectureList()) {
+      if (isAnki() && l.group !== group) {
+        group = l.group;
+        const h = document.createElement("span");
+        h.className = "chip-group"; h.textContent = group.replace("線學上", "線學");
+        box.appendChild(h);
+      }
       const b = document.createElement("button");
       b.className = "chip";
       b.setAttribute("aria-pressed", String(sel.has(l.code)));
@@ -86,14 +99,16 @@ window.startDrill = (ALL, cfg) => {
       <table>
         <tr><td>選取範圍題數</td><td>${qs.length}</td></tr>
         <tr><td>做過</td><td>${done}（${pct}%）</td></tr>
-        <tr><td>最近一次答對</td><td>${right}</td></tr>
-        <tr><td>最近一次答錯</td><td>${wrong}</td></tr>
+        <tr><td>${isAnki() ? "最近一次記得" : "最近一次答對"}</td><td>${right}</td></tr>
+        <tr><td>${isAnki() ? "最近一次不記得" : "最近一次答錯"}</td><td>${wrong}</td></tr>
         <tr><td>標記</td><td>${stars}</td></tr>
       </table>`;
   }
 
   function refreshAll() {
     document.body.dataset.subject = prefs.subject;
+    $("#bankSeg").hidden = isAnki();
+    $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);
     document.querySelectorAll('input[name="mode"]').forEach((r) => (r.checked = r.value === prefs.mode));
@@ -113,7 +128,7 @@ window.startDrill = (ALL, cfg) => {
     if (m === "star") qs = qs.filter((q) => starred(q.id));
     if (m === "fresh") qs = qs.filter((q) => !store.rec[q.id]);
     deck = m === "order" ? qs : shuffle(qs.slice());
-    idx = 0; sess = []; render();
+    idx = 0; sess = []; flips = []; render();
     if (window.matchMedia("(max-width: 860px)").matches) $("#filters").open = false;
   }
 
@@ -130,7 +145,8 @@ window.startDrill = (ALL, cfg) => {
     if (idx >= deck.length) return renderEnd();
     const q = deck[idx], done = sess[idx];
     picks = new Set(done ? done.pick : []);
-    $("#progress").textContent = `第 ${idx + 1} / ${deck.length} 題`;
+    $("#progress").textContent = `第 ${idx + 1} / ${deck.length} ${q.type === "字卡" ? "張" : "題"}`;
+    if (q.type === "字卡") return renderCard(q, done);
     const typeLabel = q.type === "多選" ? "多選（可選多個）" : q.type;
     let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin)}</span><span>${typeLabel}</span></div>
       <p class="stem">${rich(q.stem)}</p>`;
@@ -148,6 +164,47 @@ window.startDrill = (ALL, cfg) => {
     setNav(true);
     paintStar();
   }
+  // ---- Anki 字卡：看正面 → 翻面 → 自評記得／不記得 ----
+  function renderCard(q, done) {
+    const rec = store.rec[q.id];
+    let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin.replace("線學上", "線學"))}</span>
+      <span>字卡</span><span class="ai-badge">A社生成</span></div>
+      <p class="stem">${safe(q.stem)}</p>`;
+    if (!flips[idx] && !done) {
+      html += `<button class="primary submit" id="flipBtn">翻面看答案</button>`;
+    } else {
+      html += `<section class="reveal"><p class="explain fc-back">${safe(q.explain)}</p>`;
+      html += done
+        ? `<p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "記得" : "不記得，之後用「只刷錯過的題」再複習"}</p>
+           <p class="src">${esc(q.tags || "")}${rec ? `｜這張你翻過 ${rec.n} 次、記得 ${rec.ok} 次` : ""}</p>`
+        : `<div class="rate"><button class="opt" id="okBtn">記得</button><button class="opt" id="badBtn">不記得</button></div>`;
+      html += `</section>`;
+    }
+    $("#card").innerHTML = html;
+    const fb = $("#flipBtn"); if (fb) fb.addEventListener("click", flip);
+    const ob = $("#okBtn"); if (ob) ob.addEventListener("click", () => rate(true));
+    const bb = $("#badBtn"); if (bb) bb.addEventListener("click", () => rate(false));
+    setNav(true);
+    paintStar();
+  }
+  function flip() {
+    if (flips[idx] || sess[idx]) return;
+    flips[idx] = true; render();
+    const ob = $("#okBtn"); if (ob) ob.focus({ preventScroll: true });
+  }
+  function rate(ok) {
+    const q = deck[idx];
+    if (sess[idx] || !flips[idx]) return;
+    sess[idx] = { pick: [], ok };
+    record(q, ok);
+    render(); renderStats();
+    $("#nextBtn").focus();
+  }
+  function record(q, ok) {
+    const r = store.rec[q.id] || { n: 0, ok: 0 };
+    r.n++; if (ok) r.ok++; r.last = ok; r.t = Date.now(); store.rec[q.id] = r; save(); Sync.soon();
+  }
+
   function paintStar() {
     const q = deck[idx]; if (!q) return;
     $("#starBtn").setAttribute("aria-pressed", String(starred(q.id)));
@@ -176,8 +233,7 @@ window.startDrill = (ALL, cfg) => {
     const pick = [...picks].sort().join("");
     const ok = pick === q.answer.split("").sort().join("");
     sess[idx] = { pick: [...picks], ok };
-    const r = store.rec[q.id] || { n: 0, ok: 0 };
-    r.n++; if (ok) r.ok++; r.last = ok; r.t = Date.now(); store.rec[q.id] = r; save(); Sync.soon();
+    record(q, ok);
     render(); renderStats();
     $("#nextBtn").focus();
   }
@@ -213,7 +269,7 @@ window.startDrill = (ALL, cfg) => {
   function renderEnd() {
     const n = sess.filter(Boolean).length, ok = sess.filter((s) => s && s.ok).length;
     $("#progress").textContent = "";
-    $("#card").innerHTML = `<p class="stem">這一輪做完了：${n} 題答對 ${ok} 題。</p>
+    $("#card").innerHTML = `<p class="stem">${isAnki() ? `這一輪翻完了：${n} 張記得 ${ok} 張。` : `這一輪做完了：${n} 題答對 ${ok} 題。`}</p>
       <p class="empty">想再刷一次，按「再來一輪」；想專心補洞，左邊選「只刷錯過的題」。</p>
       <button class="primary" id="againBtn">再來一輪</button>`;
     $("#againBtn").addEventListener("click", start);
@@ -259,6 +315,13 @@ window.startDrill = (ALL, cfg) => {
     if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     const q = deck[idx]; if (!q) return;
     const k = e.key.toUpperCase();
+    if (q.type === "字卡" && !sess[idx] && idx < deck.length) {
+      if (k === " " || (k === "ENTER" && (e.target.tagName !== "BUTTON" || e.target.id === "nextBtn"))) {
+        if (!flips[idx]) { e.preventDefault(); return flip(); }
+      }
+      if (flips[idx] && (k === "1" || k === "O")) return rate(true);
+      if (flips[idx] && (k === "2" || k === "X")) return rate(false);
+    }
     if (k === "ENTER") {
       if (e.target.tagName === "BUTTON" && e.target.id !== "nextBtn") return; // 讓聚焦的按鈕自己處理
       e.preventDefault();

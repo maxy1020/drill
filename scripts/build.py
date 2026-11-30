@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 BANK = ROOT / "題庫"
 OUT = ROOT / "data" / "questions.enc.js"
 SECRETS = ROOT / "scripts" / "secrets.json"
+ANKI = ROOT.parent / "anki複習" / "匯入Anki" / "全部.txt"   # Anki 三科字卡（A社 生成），check_and_build.py 的輸出
 ITER = 310000
 RAW = ROOT.parent / "anki複習" / "_考古方向"   # _raw_SD.txt / _raw_RAD.txt：考古原文，用來抓「共筆題抄考古」
 GRAM, COPY_RATIO = 12, 0.5
@@ -22,7 +23,7 @@ GRAM, COPY_RATIO = 12, 0.5
 TYPES = {"單選", "多選", "是非"}
 SUBJECTS = {"生死學", "放射線學上"}
 REQUIRED = ["題型", "科目", "堂次", "出處", "重複", "答案"]
-CODE_RE = re.compile(r"^(SD|RAD)(\d\d)\b")
+CODE_RE = re.compile(r"^(SD|RAD|ANE)(\d\d)\b")
 OPT_RE = re.compile(r"^\(([A-F])\)\s*(.+)$")
 META_RE = re.compile(r"^([^\s：]{1,4})：(.*)$")
 
@@ -150,6 +151,35 @@ def new_sync_code():
     return "-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(4))
 
 
+def parse_anki(path):
+    """Anki 匯入檔（front\tback\ttags\tdeck）→ 字卡題目。ID 由正面文字算出，Anki 檔重新產生也不會變。"""
+    qs, errs, seen = [], [], set()
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        f = line.split("\t")
+        if len(f) != 4:
+            errs.append(f"{path.name}:{n}: 欄位數 {len(f)} ≠ 4")
+            continue
+        front, back, tags, deck = f
+        parts = deck.split("::")
+        cm = CODE_RE.match(parts[-1]) if len(parts) == 3 else None
+        if not cm or not front.strip() or not back.strip():
+            errs.append(f"{path.name}:{n}: 牌組或正反面格式錯誤：{deck[:40]}")
+            continue
+        qid = "AK-" + hashlib.sha1(front.encode("utf-8")).hexdigest()[:10]
+        if qid in seen:
+            errs.append(f"{path.name}:{n}: 正面文字重複：{front[:30]}")
+            continue
+        seen.add(qid)
+        qs.append({
+            "id": qid, "bank": "字卡", "type": "字卡", "subject": "Anki", "lecture": parts[-1],
+            "code": cm.group(0), "origin": parts[1], "repeat": 0, "direction": "", "answer": "",
+            "stem": front, "options": [], "explain": back, "source": "", "tags": tags,
+        })
+    return qs, errs
+
+
 def load_secrets():
     if SECRETS.exists():
         sec = json.loads(SECRETS.read_text(encoding="utf-8"))
@@ -197,6 +227,16 @@ def main():
             print("    -", e)
         allq += qs
         allerr += errs
+    if not check_only:
+        if ANKI.exists():
+            aq, aerr = parse_anki(ANKI)
+            print(f"[{'ERROR' if aerr else 'OK'}] Anki 字卡 {ANKI.name}：{len(aq)} 張")
+            for e in aerr:
+                print("    -", e)
+            allq += aq
+            allerr += aerr
+        else:
+            print(f"[WARN] 找不到 {ANKI}，這次不含 Anki 字卡")
     if allerr:
         sys.exit(f"共 {len(allerr)} 個 ERROR")
     if not check_only:
