@@ -19,6 +19,8 @@ ANKI = ROOT.parent / "anki複習" / "匯入Anki" / "全部.txt"   # Anki 三科�
 ITER = 310000
 RAW = ROOT.parent / "anki複習" / "_考古方向"   # _raw_SD.txt / _raw_RAD.txt：考古原文，用來抓「共筆題抄考古」
 GRAM, COPY_RATIO = 12, 0.5
+OPH_DIR = ROOT.parent.parent / "門診急診" / "眼科"           # 眼科考古：以這份 MD 為準
+OPH = OPH_DIR / "眼科考古題與詳解整理.md"
 
 TYPES = {"單選", "多選", "是非"}
 SUBJECTS = {"生死學", "放射線學上"}
@@ -237,6 +239,22 @@ def main():
             allerr += aerr
         else:
             print(f"[WARN] 找不到 {ANKI}，這次不含 Anki 字卡")
+        if OPH.exists():
+            import oph
+            oerr = []
+            oq = oph.parse(OPH, OPH_DIR / "images", oerr)
+            for q in oq:
+                if q["id"] in seen:
+                    oerr.append(f"{q['id']}: ID 重複")
+                seen[q["id"]] = OPH.name
+            print(f"[{'ERROR' if oerr else 'OK'}] 眼科考古 {OPH.name}：{len(oq)} 題，"
+                  f"{len({q['code'] for q in oq})} 份考卷")
+            for e in oerr:
+                print("    -", e)
+            allq += oq
+            allerr += oerr
+        else:
+            print(f"[WARN] 找不到 {OPH}，這次不含眼科考古")
     if allerr:
         sys.exit(f"共 {len(allerr)} 個 ERROR")
     if not check_only:

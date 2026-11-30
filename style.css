@@ -18,6 +18,10 @@ body[data-subject="放射線學上"] {
   --accent: #2a6f97;           /* 放射：底片藍 */
   --accent-soft: #e0ecf3;
 }
+body[data-subject="眼科"] {
+  --accent: #2f7566;           /* 眼科：深青 */
+  --accent-soft: #dfeeea;
+}
 body[data-subject="Anki"] {
   --accent: #8a5a1f;           /* Anki 字卡：琥珀 */
   --accent-soft: #f3e8d8;
@@ -30,6 +34,7 @@ body[data-subject="Anki"] {
   }
   body[data-subject="放射線學上"] { --accent: #7fbde0; --accent-soft: #1c3342; }
   body[data-subject="Anki"] { --accent: #e0b070; --accent-soft: #3a2e1e; }
+  body[data-subject="眼科"] { --accent: #7fcfbc; --accent-soft: #1c3631; }
 }
 
 * { box-sizing: border-box; }
@@ -43,7 +48,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .brand { font: 700 1.25rem/1 var(--serif); margin: 0 auto 0 0; color: var(--accent); letter-spacing: .04em; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--paper); }
-.seg button { border: 0; background: none; padding: 6px 14px; border-radius: 999px; color: var(--muted); }
+.seg button { border: 0; background: none; padding: 6px 14px; border-radius: 999px; color: var(--muted); white-space: nowrap; }
+@media (max-width: 600px) { .seg button { padding: 6px 9px; font-size: .9rem; } }
 .seg button[aria-checked="true"] { background: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) { .seg button[aria-checked="true"] { color: #10151b; } }
 
@@ -102,6 +108,7 @@ button.wide { width: 100%; margin-top: 16px; }
 .opt.is-wrong { border-color: var(--bad); background: var(--bad-bg); }
 .opt.is-wrong b { color: var(--bad); }
 .tf { display: flex; gap: 12px; }
+.qimg { display: block; max-width: min(100%, 360px); height: auto; margin: -6px 0 18px; border: 1px solid var(--line); border-radius: 6px; }
 .tf .opt { grid-template-columns: 1fr; text-align: center; font-size: 1.2rem; font-weight: 700; max-width: 160px; }
 .submit { margin-top: 14px; }
 

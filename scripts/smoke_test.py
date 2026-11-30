@@ -99,6 +99,30 @@ with sync_playwright() as p:
         check(on and all(c.startswith(pre) for c in on) and len(on) == pg.evaluate(f"new Set(QUESTIONS.filter(q=>q.bank==='字卡'&&q.code.startsWith('{pre}')).map(q=>q.code)).size"),
               f"Anki：「只選{subj}」只選到 {len(on)} 堂 {pre}")
     pg.click("#allLectures")
+    # 眼科考古：依考卷分、可全部混在一起
+    pg.click('#subjectSeg button[data-v="眼科"]')
+    nO = pg.evaluate('QUESTIONS.filter(q=>q.subject==="眼科").length')
+    check(not pg.is_visible("#bankSeg") and pg.query_selector(".ai-note:not([hidden])") is None, "眼科：隱藏題庫切換、沒有 A社說明")
+    check(pg.locator(".chip-group").all_text_contents() == ["112 學年度", "113 學年度"] and pg.locator("#lectureChips .chip").count() == 8,
+          "眼科：8 份考卷依學年分組")
+    pg.check('input[value="order"]'); pg.click("#startBtn")
+    check(f"/ {nO} " in pg.text_content("#progress"), f"眼科：全選時 {nO} 題混在一起")
+    pg.click('#subjActions button:has-text("只選 112")')
+    on = pg.eval_on_selector_all('#lectureChips .chip[aria-pressed="true"]', "bs => bs.map(b => b.title)")
+    check(len(on) == 5 and all(t.startswith("08") for t in on), "眼科：「只選 112 學年度」選到 5 份 08 卷")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title="08E1 卷"]'); pg.click("#startBtn")
+    check("第 1 / 24 題" in pg.text_content("#progress") and "石原氏" in pg.text_content(".opts"), "眼科：只選 08E1 卷 → 24 題，從第 1 題開始")
+    pg.keyboard.press("1")
+    check(pg.text_content(".verdict") == "答對" and "08E1 卷・第 1 題" in pg.text_content(".src"), "眼科：08E1 版第 1 題答案 A，來源標出卷別與題號")
+    for _ in range(19):
+        pg.keyboard.press("Enter"); pg.keyboard.press("1")
+    check("第 20 題" in pg.text_content(".src") and pg.evaluate("document.querySelector('.qimg') && document.querySelector('.qimg').naturalWidth > 0"),
+          "眼科：第 20 題顯示裂隙燈附圖")
+    pg.keyboard.press("Enter")
+    check(pg.is_visible("#flipBtn") and pg.query_selector(".ai-badge") is None and "RAPD" in pg.text_content(".stem"), "眼科：第 21 題問答用翻面字卡、不標 A社")
+    pg.keyboard.press(" ")
+    check("Swinging flashlight" in pg.text_content(".fc-back"), "眼科：翻面看到詳解")
+    pg.click("#allLectures")
     pg.check('input[value="random"]')
     pg.click('#subjectSeg button[data-v="生死學"]')
     check(pg.is_visible("#bankSeg"), "切回生死學後題庫切換回來")

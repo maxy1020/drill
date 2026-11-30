@@ -26,8 +26,9 @@ window.startDrill = (ALL, cfg) => {
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const isAnki = () => prefs.subject === "Anki";
-  const poolKey = () => (isAnki() ? "Anki" : `${prefs.subject}|${prefs.bank}`);
-  const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && q.bank === prefs.bank));
+  const oneBank = () => isAnki() || prefs.subject === "眼科";   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
+  const poolKey = () => (oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
+  const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)));
   // Anki 字卡內容是 HTML（<b>、<br>、<small>）：先全部跳脫，再只放回這幾個標籤
   const unent = (s) => s.replace(/&(lt|gt|amp|quot);/g, (m, k) => ({ lt: "<", gt: ">", amp: "&", quot: '"' }[k]));
   const safe = (s) => esc(unent(s)).replace(/&lt;(\/?)(b|strong|i|em|u|br|small|sub|sup)\s*\/?&gt;/gi, "<$1$2>");
@@ -64,7 +65,7 @@ window.startDrill = (ALL, cfg) => {
     box.innerHTML = "";
     let group = "";
     for (const l of lectureList()) {
-      if (isAnki() && l.group !== group) {
+      if (oneBank() && l.group !== group) {
         group = l.group;
         const h = document.createElement("span");
         h.className = "chip-group"; h.textContent = group.replace("線學上", "線學");
@@ -83,10 +84,10 @@ window.startDrill = (ALL, cfg) => {
     }
     const sa = $("#subjActions");
     sa.innerHTML = "";
-    if (isAnki()) {
-      for (const subj of SUBJ_ORDER) {
+    if (oneBank()) {
+      for (const subj of [...new Set(lectureList().map((l) => l.group))]) {
         const b = document.createElement("button");
-        b.className = "link"; b.textContent = "只選" + subj.replace("線學上", "線學");
+        b.className = "link"; b.textContent = "只選" + (/^\d/.test(subj) ? " " : "") + subj.replace("線學上", "線學");
         b.addEventListener("click", () => {
           prefs.lectures[poolKey()] = lectureList().filter((l) => l.group === subj).map((l) => l.code);
           save(); renderChips(); renderStats();
@@ -123,7 +124,8 @@ window.startDrill = (ALL, cfg) => {
 
   function refreshAll() {
     document.body.dataset.subject = prefs.subject;
-    $("#bankSeg").hidden = isAnki();
+    $("#bankSeg").hidden = oneBank();
+    $("#chipLegend").textContent = prefs.subject === "眼科" ? "考卷（可複選，全選就全部混在一起）" : "堂次";
     $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);
@@ -167,6 +169,7 @@ window.startDrill = (ALL, cfg) => {
     const typeLabel = q.type === "多選" ? "多選（可選多個）" : q.type;
     let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin)}</span><span>${typeLabel}</span></div>
       <p class="stem">${rich(q.stem)}</p>`;
+    if (q.img && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(q.img)) html += `<img class="qimg" src="${q.img}" alt="題目附圖">`;
     if (q.type === "是非") {
       html += `<div class="tf">${["O", "X"].map((k) => optBtn(k, k === "O" ? "O　對" : "X　錯", true)).join("")}</div>`;
     } else {
@@ -185,7 +188,7 @@ window.startDrill = (ALL, cfg) => {
   function renderCard(q, done) {
     const rec = store.rec[q.id];
     let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin.replace("線學上", "線學"))}</span>
-      <span>字卡</span><span class="ai-badge">A社生成</span></div>
+      <span>${isAnki() ? "字卡" : "問答（翻面看答案）"}</span>${q.subject === "Anki" ? `<span class="ai-badge">A社生成</span>` : ""}</div>
       <p class="stem">${safe(q.stem)}</p>`;
     if (!flips[idx] && !done) {
       html += `<button class="primary submit" id="flipBtn">翻面看答案</button>`;
