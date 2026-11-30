@@ -52,6 +52,7 @@
         <label class="radio"><input type="radio" name="mode" value="wrong"> 只刷錯過的題</label>
         <label class="radio"><input type="radio" name="mode" value="star"> 只刷標記的題</label>
         <label class="radio"><input type="radio" name="mode" value="fresh"> 只刷還沒做過的</label>
+        <label class="radio"><input type="radio" name="mode" value="hidden"> 只看先隱藏的題</label>
       </fieldset>
       <button class="primary wide" id="startBtn">用這個範圍開始</button>
     </details>
@@ -72,9 +73,10 @@
     <nav class="nav">
       <button id="prevBtn">上一題</button>
       <button id="starBtn" aria-pressed="false">標記</button>
+      <button id="hideBtn" aria-pressed="false" title="少考或太難，先不出現；到「只看先隱藏的題」可以取消">先隱藏</button>
       <button class="primary" id="nextBtn">下一題</button>
     </nav>
-    <p class="keys">鍵盤：1–6 或 A–F 選答案、O/X 答是非題、Enter 送出或下一題、← 上一題、S 標記；字卡：Enter／空白鍵翻面再下一張（當作不記得）、1 記得、2 不記得</p>
+    <p class="keys">鍵盤：1–6 或 A–F 選答案、O/X 答是非題、Enter 送出或下一題、← 上一題、S 標記、H 先隱藏；字卡：Enter／空白鍵翻面再下一張（當作不記得）、1 記得、2 不記得</p>
   </main>
 </div>
 

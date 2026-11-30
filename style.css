@@ -122,7 +122,7 @@ button.wide { width: 100%; margin-top: 16px; }
 .nav button.primary { margin-left: auto; border: 0; background: var(--accent); color: #fff; }
 .nav button:disabled { opacity: .45; cursor: default; }
 @media (prefers-color-scheme: dark) { .nav button.primary { color: #10151b; } }
-#starBtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+#starBtn[aria-pressed="true"], #hideBtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .keys { font-size: .78rem; color: var(--muted); max-width: 760px; }
 @media (hover: none) { .keys { display: none; } }
 .empty { color: var(--muted); }
