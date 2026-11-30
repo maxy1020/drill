@@ -83,10 +83,14 @@ with sync_playwright() as p:
     pg.keyboard.press("Enter")                     # 下一張
     pg.keyboard.press("Enter")                     # 翻面
     check(pg.is_visible(".fc-back"), "Anki：Enter 翻面")
+    check(pg.locator(".rate button").all_text_contents() == ["下一題", "記得", "不記得"]
+          and pg.evaluate("document.activeElement.id") == "cardNext", "Anki：翻面後按鈕順序 下一題／記得／不記得，焦點在下一題")
     pg.keyboard.press("Enter")                     # 沒自評直接下一張
     check("第 4 /" in pg.text_content("#progress") and pg.query_selector(".fc-back") is None, "Anki：翻面後再按 Enter 直接到下一張")
+    pg.keyboard.press("Enter"); pg.click("#cardNext")   # 翻面後點卡片裡的「下一題」
+    check("第 5 /" in pg.text_content("#progress"), "Anki：點卡片裡的「下一題」到下一張")
     ak = pg.evaluate("Object.entries(JSON.parse(localStorage.getItem('drill-v1')).rec).filter(([k])=>k.startsWith('AK-')).map(([k,v])=>v.last)")
-    check(sorted(ak) == [False, True, True], f"Anki：自評結果寫入紀錄，沒按的當作記得 {ak}")
+    check(sorted(ak) == [False, True, True, True], f"Anki：自評結果寫入紀錄，沒按的當作記得 {ak}")
     pg.check('input[value="wrong"]'); pg.click("#startBtn")
     check("第 1 / 1 張" in pg.text_content("#progress"), "Anki：只刷錯過的題 → 出現剛剛不記得的那張")
     for subj, pre in [("麻醉學", "ANE"), ("生死學", "SD"), ("放射線學", "RAD")]:

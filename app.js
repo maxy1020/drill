@@ -190,12 +190,13 @@ window.startDrill = (ALL, cfg) => {
       html += done
         ? `<p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "記得" : "不記得，之後用「只刷錯過的題」再複習"}</p>
            <p class="src">${esc(q.tags || "")}${rec ? `｜這張你翻過 ${rec.n} 次、記得 ${rec.ok} 次` : ""}</p>`
-        : `<div class="rate"><button class="opt" id="okBtn">記得</button><button class="opt" id="badBtn">不記得</button></div>
+        : `<div class="rate"><button class="opt rate-next" id="cardNext">下一題</button><button class="opt" id="okBtn">記得</button><button class="opt" id="badBtn">不記得</button></div>
            <p class="src">直接按 Enter 或「下一題」就當作記得；只有不記得的才需要按。</p>`;
       html += `</section>`;
     }
     $("#card").innerHTML = html;
     const fb = $("#flipBtn"); if (fb) fb.addEventListener("click", flip);
+    const cn = $("#cardNext"); if (cn) cn.addEventListener("click", () => go(1));
     const ob = $("#okBtn"); if (ob) ob.addEventListener("click", () => rate(true));
     const bb = $("#badBtn"); if (bb) bb.addEventListener("click", () => rate(false));
     setNav(true);
@@ -204,7 +205,7 @@ window.startDrill = (ALL, cfg) => {
   function flip() {
     if (flips[idx] || sess[idx]) return;
     flips[idx] = true; render();
-    $("#nextBtn").focus({ preventScroll: true });
+    $("#cardNext").focus({ preventScroll: true });
   }
   function rate(ok) {
     const q = deck[idx];
@@ -335,7 +336,7 @@ window.startDrill = (ALL, cfg) => {
     const q = deck[idx]; if (!q) return;
     const k = e.key.toUpperCase();
     if (q.type === "字卡" && !sess[idx] && idx < deck.length) {
-      if (k === " " || (k === "ENTER" && (e.target.tagName !== "BUTTON" || e.target.id === "nextBtn"))) {
+      if (k === " " || (k === "ENTER" && (e.target.tagName !== "BUTTON" || e.target.id === "nextBtn" || e.target.id === "cardNext"))) {
         e.preventDefault();
         return flips[idx] ? go(1) : flip();   // Enter：翻面 → 下一張
       }

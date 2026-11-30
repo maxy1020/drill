@@ -140,6 +140,7 @@ button.wide { width: 100%; margin-top: 16px; }
 .ai-badge { color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 6px; font-size: .75rem; }
 .rate { display: flex; gap: 12px; margin-top: 6px; }
 .rate .opt { grid-template-columns: 1fr; text-align: center; font-weight: 700; max-width: 180px; }
+.rate .rate-next { border-color: var(--accent); color: var(--accent); }
 #okBtn:hover { border-color: var(--ok); }
 #badBtn:hover { border-color: var(--bad); }
 
