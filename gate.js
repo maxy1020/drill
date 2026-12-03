@@ -19,12 +19,12 @@
       { name: "PBKDF2", hash: "SHA-256", salt: fromB64(E.salt), iterations: E.iter }, base, 256);
     return new Uint8Array(bits);
   }
-  function open(data) {
+  function open(data, raw) {
     window.QUESTIONS = data.questions;
     $("#gate").hidden = true;
     document.body.classList.remove("locked");
     const c = window.DRILL_CONFIG || {};
-    window.startDrill(data.questions, { token: data.syncToken, url: c.syncUrl, code: c.syncCode || data.syncCode });
+    window.startDrill(data.questions, { token: data.syncToken, url: c.syncUrl, code: c.syncCode || data.syncCode, key: raw });
   }
 
   if (!E) return msg("找不到題庫檔（data/questions.enc.js）。");
@@ -33,7 +33,7 @@
   (async () => {
     const saved = localStorage.getItem(LS);
     if (saved) {
-      try { return open(await decrypt(fromB64(saved))); }
+      try { const raw = fromB64(saved); return open(await decrypt(raw), raw); }
       catch { localStorage.removeItem(LS); msg("題庫密碼已更換，請輸入新密碼。"); }
     }
     $("#gatePw").focus();
@@ -47,7 +47,7 @@
       const raw = await derive($("#gatePw").value);
       const data = await decrypt(raw);
       localStorage.setItem(LS, toB64(raw));
-      open(data);
+      open(data, raw);
     } catch {
       msg("密碼不對，再試一次。");
       $("#gatePw").select();

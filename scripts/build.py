@@ -21,6 +21,8 @@ RAW = ROOT.parent / "anki複習" / "_考古方向"   # _raw_SD.txt / _raw_RAD.tx
 GRAM, COPY_RATIO = 12, 0.5
 OPH_DIR = ROOT.parent.parent / "門診急診" / "眼科"           # 眼科考古：以這份 MD 為準
 OPH = OPH_DIR / "眼科考古題與詳解整理.md"
+IM_EXPORT = ROOT.parent.parent / "內科" / "_export"            # 內科核心考古：Codex 前處理的輸出
+IMG_OUT = ROOT / "data" / "img"                                 # 加密後的題目附圖（每張一個 .bin）
 
 TYPES = {"單選", "多選", "是非"}
 SUBJECTS = {"生死學", "放射線學上"}
@@ -199,10 +201,35 @@ def load_secrets():
     return sec
 
 
+def derive_key(sec):
+    return hashlib.pbkdf2_hmac("sha256", sec["password"].encode("utf-8"), base64.b64decode(sec["salt"]), ITER, 32)
+
+
+def encrypt_images(imgs, key):
+    """每張圖片 AES-GCM 加密成 data/img/<名稱>.bin（前 12 bytes 是 iv）。
+    iv 由內容的 HMAC 決定：同一張圖重跑 build 會得到一模一樣的檔案，git 不會每次都改動 17 MB。"""
+    import hmac
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    IMG_OUT.mkdir(parents=True, exist_ok=True)
+    keep = set()
+    for name, path in imgs.items():
+        raw = path.read_bytes()
+        iv = hmac.new(key, raw, "sha256").digest()[:12]
+        out = IMG_OUT / f"{name}.bin"
+        blob = iv + AESGCM(key).encrypt(iv, raw, None)
+        if not out.exists() or out.read_bytes() != blob:
+            out.write_bytes(blob)
+        keep.add(out.name)
+    for f in IMG_OUT.glob("*.bin"):          # 不再用到的圖片
+        if f.name not in keep:
+            f.unlink()
+    return sum((IMG_OUT / k).stat().st_size for k in keep)
+
+
 def encrypt(payload, sec):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     salt = base64.b64decode(sec["salt"])
-    key = hashlib.pbkdf2_hmac("sha256", sec["password"].encode("utf-8"), salt, ITER, 32)
+    key = derive_key(sec)
     iv = os.urandom(12)
     ct = AESGCM(key).encrypt(iv, json.dumps(payload, ensure_ascii=False).encode("utf-8"), None)
     b = lambda x: base64.b64encode(x).decode()
@@ -255,11 +282,31 @@ def main():
             allerr += oerr
         else:
             print(f"[WARN] 找不到 {OPH}，這次不含眼科考古")
+        im_imgs = {}
+        if (IM_EXPORT / "questions.jsonl").exists():
+            import im
+            ierr = []
+            iq, im_imgs, skipped = im.parse(IM_EXPORT, ierr)
+            for q in iq:
+                if q["id"] in seen:
+                    ierr.append(f"{q['id']}: ID 重複")
+                seen[q["id"]] = "內科"
+            kinds = {t: sum(q["type"] == t for q in iq) for t in ("單選", "多選", "字卡")}
+            print(f"[{'ERROR' if ierr else 'OK'}] 內科核心考古：{len(iq)} 題 {kinds}，{len({q['code'] for q in iq})} 份卷，"
+                  f"圖片 {len(im_imgs)} 張；略過原檔缺題 {skipped} 題")
+            for e in ierr:
+                print("    -", e)
+            allq += iq
+            allerr += ierr
+        else:
+            print(f"[WARN] 找不到 {IM_EXPORT}，這次不含內科")
     if allerr:
         sys.exit(f"共 {len(allerr)} 個 ERROR")
     if not check_only:
         OUT.parent.mkdir(exist_ok=True)
         sec = load_secrets()
+        size = encrypt_images(im_imgs, derive_key(sec))
+        print(f"加密圖片 {len(im_imgs)} 張 → {IMG_OUT.relative_to(ROOT)}（{size / 1e6:.1f} MB）")
         enc = encrypt({"questions": allq, "syncToken": sec["syncToken"], "syncCode": sec["syncCode"]}, sec)
         OUT.write_text("window.ENC = " + json.dumps(enc) + ";\n", encoding="utf-8")
         old = ROOT / "data" / "questions.js"   # 舊版明文輸出，避免誤傳上 GitHub

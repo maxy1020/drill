@@ -1,4 +1,4 @@
-# 大五上刷題：生死學・放射線學（上）・Anki 三科字卡・眼科考古
+# 大五上刷題：生死學・放射線學（上）・Anki 三科字卡・眼科考古・內科考古
 
 刷題網站，用 GitHub Pages 提供，題庫需要密碼才能解開。作答紀錄可以跨裝置同步。
 
@@ -11,6 +11,7 @@
 - 沒有網路或同步伺服器時，紀錄存在本機（localStorage），恢復連線後自動補上。
 
 ## 更新題目（需要本機的題庫原始檔與 `scripts/secrets.json`，兩者都不在 repo 裡）
+- 內科考古讀 `../../內科/_export/`（Codex 前處理的 questions.jsonl + img/），由 `scripts/im.py` 修正已知問題後轉成題目。圖片在 build 時逐張加密成 `data/img/*.bin`，網頁打開題目時才用同一把金鑰解密。
 - 眼科考古以 `../../門診急診/眼科/眼科考古題與詳解整理.md` 為準（`scripts/oph.py` 解析：第 1–20 題依「變體 [卷別]」展開成各卷版本，第 21–23 題問答做成翻面字卡）。改 MD 後重跑 build.py 即可。
 ```bash
 python3 scripts/build.py          # 檢查題庫格式 → 重新加密輸出 data/questions.enc.js

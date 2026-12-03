@@ -123,6 +123,22 @@ with sync_playwright() as p:
     pg.keyboard.press(" ")
     check("Swinging flashlight" in pg.text_content(".fc-back"), "眼科：翻面看到詳解")
     pg.click("#allLectures")
+    # 內科考古：21 份卷、圖片加密後在瀏覽器解密
+    pg.click('#subjectSeg button[data-v="內科"]')
+    check(pg.locator(".chip-group").all_text_contents() == ["B05", "B06", "B07", "B08", "B09", "B10"] and pg.locator("#lectureChips .chip").count() == 21,
+          "內科：21 份卷依 B05–B10 分組")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="B05A"]'); pg.check('input[value="order"]'); pg.click("#startBtn")
+    pg.wait_for_function("document.querySelector('.qimg[data-enc]') && document.querySelector('.qimg[data-enc]').naturalWidth > 100", timeout=15000)
+    check("第 1 / 50 題" in pg.text_content("#progress"), "內科：B05A 第 1 題的加密心電圖解密顯示")
+    for _ in range(7):
+        pg.keyboard.press("1"); pg.keyboard.press("Enter")
+    check(pg.locator(".opt").count() == 4 and "(4) HBsAg" in pg.text_content(".stem"), "內科：「敘述＋組合選項」題拆回 4 個選項、敘述併入題幹")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="B07E"]'); pg.click("#startBtn")
+    for _ in range(34):
+        pg.keyboard.press("1"); pg.keyboard.press("Enter")
+    pg.keyboard.press("4")
+    check("combo test" in pg.text_content(".stem") and pg.text_content(".verdict") == "答對", "內科：詳解標 A/D 的題選 D 也算對")
+    pg.click("#allLectures")
     pg.check('input[value="random"]')
     pg.click('#subjectSeg button[data-v="生死學"]')
     check(pg.is_visible("#bankSeg"), "切回生死學後題庫切換回來")

@@ -26,7 +26,7 @@ window.startDrill = (ALL, cfg) => {
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const isAnki = () => prefs.subject === "Anki";
-  const oneBank = () => isAnki() || prefs.subject === "眼科";   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
+  const oneBank = () => isAnki() || prefs.subject === "眼科" || prefs.subject === "內科";   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
   const poolKey = () => (oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
   const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)));
   // Anki 字卡內容是 HTML（<b>、<br>、<small>）：先全部跳脫，再只放回這幾個標籤
@@ -125,7 +125,7 @@ window.startDrill = (ALL, cfg) => {
   function refreshAll() {
     document.body.dataset.subject = prefs.subject;
     $("#bankSeg").hidden = oneBank();
-    $("#chipLegend").textContent = prefs.subject === "眼科" ? "考卷（可複選，全選就全部混在一起）" : "堂次";
+    $("#chipLegend").textContent = ["眼科", "內科"].includes(prefs.subject) ? "考卷（可複選，全選就全部混在一起）" : "堂次";
     $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);
@@ -151,6 +151,30 @@ window.startDrill = (ALL, cfg) => {
     if (window.matchMedia("(max-width: 860px)").matches) $("#filters").open = false;
   }
 
+  // ---- 加密的題目附圖：data/img/<名稱>.bin = iv(12) + AES-GCM 密文，用解鎖題庫的同一把金鑰 ----
+  const imgCache = new Map();
+  let imgKey = null;
+  function imgTags(names, cls = "qimg") {
+    return (names || []).filter((n) => /^[A-Za-z0-9-]{1,64}$/.test(n))
+      .map((n) => `<img class="${cls}" data-enc="${n}" alt="題目附圖（載入中）">`).join("");
+  }
+  async function loadImgs(root) {
+    for (const el of root.querySelectorAll("img[data-enc]")) {
+      const n = el.dataset.enc;
+      try {
+        if (!imgCache.has(n)) imgCache.set(n, (async () => {
+          imgKey ||= await crypto.subtle.importKey("raw", cfg.key, "AES-GCM", false, ["decrypt"]);
+          const res = await fetch(`data/img/${n}.bin`);
+          if (!res.ok) throw new Error(res.status);
+          const buf = new Uint8Array(await res.arrayBuffer());
+          const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, imgKey, buf.slice(12));
+          return URL.createObjectURL(new Blob([pt], { type: "image/jpeg" }));
+        })());
+        el.src = await imgCache.get(n); el.alt = "題目附圖";
+      } catch { imgCache.delete(n); el.alt = "圖片載入失敗，請檢查網路後重新整理"; }
+    }
+  }
+
   // ---- 題目 ----
   function render() {
     const card = $("#card");
@@ -170,6 +194,7 @@ window.startDrill = (ALL, cfg) => {
     let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin)}</span><span>${typeLabel}</span></div>
       <p class="stem">${rich(q.stem)}</p>`;
     if (q.img && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(q.img)) html += `<img class="qimg" src="${q.img}" alt="題目附圖">`;
+    html += imgTags(q.imgs);
     if (q.type === "是非") {
       html += `<div class="tf">${["O", "X"].map((k) => optBtn(k, k === "O" ? "O　對" : "X　錯", true)).join("")}</div>`;
     } else {
@@ -181,6 +206,7 @@ window.startDrill = (ALL, cfg) => {
     card.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => choose(b.dataset.k)));
     const sb = $("#submitBtn"); if (sb) sb.addEventListener("click", submit);
     if (done) paint(q, done);
+    loadImgs(card);
     setNav(true);
     paintStar();
   }
@@ -189,11 +215,11 @@ window.startDrill = (ALL, cfg) => {
     const rec = store.rec[q.id];
     let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin.replace("線學上", "線學"))}</span>
       <span>${isAnki() ? "字卡" : "問答（翻面看答案）"}</span>${q.subject === "Anki" ? `<span class="ai-badge">A社生成</span>` : ""}</div>
-      <p class="stem">${safe(q.stem)}</p>`;
+      <p class="stem">${safe(q.stem)}</p>${imgTags(q.imgs)}`;
     if (!flips[idx] && !done) {
       html += `<button class="primary submit" id="flipBtn">翻面看答案</button>`;
     } else {
-      html += `<section class="reveal"><p class="explain fc-back">${safe(q.explain)}</p>`;
+      html += `<section class="reveal"><p class="explain fc-back">${safe(q.explain)}</p>${imgTags(q.eimgs, "qimg eimg")}`;
       html += done
         ? `<p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "記得" : "不記得，之後用「只刷錯過的題」再複習"}</p>
            <p class="src">${esc(q.tags || "")}${rec ? `｜這張你翻過 ${rec.n} 次、記得 ${rec.ok} 次` : ""}</p>`
@@ -202,6 +228,7 @@ window.startDrill = (ALL, cfg) => {
       html += `</section>`;
     }
     $("#card").innerHTML = html;
+    loadImgs($("#card"));
     const fb = $("#flipBtn"); if (fb) fb.addEventListener("click", flip);
     const cn = $("#cardNext"); if (cn) cn.addEventListener("click", () => go(1));
     const ob = $("#okBtn"); if (ob) ob.addEventListener("click", () => rate(true));
@@ -255,7 +282,7 @@ window.startDrill = (ALL, cfg) => {
     const q = deck[idx];
     if (sess[idx] || !picks.size) return;
     const pick = [...picks].sort().join("");
-    const ok = pick === q.answer.split("").sort().join("");
+    const ok = q.accept ? q.accept.includes(pick) : pick === q.answer.split("").sort().join("");
     sess[idx] = { pick: [...picks], ok };
     record(q, ok);
     render(); renderStats();
@@ -263,7 +290,7 @@ window.startDrill = (ALL, cfg) => {
   }
 
   function paint(q, done) {
-    const ans = new Set(q.answer.split(""));
+    const ans = new Set(q.accept || q.answer.split(""));
     document.querySelectorAll(".opt").forEach((b) => {
       const k = b.dataset.k;
       if (ans.has(k)) {
@@ -281,11 +308,11 @@ window.startDrill = (ALL, cfg) => {
     } else if (q.direction) {
       years = `<p class="src">考古方向：${esc(q.direction)}</p>`;
     }
-    const ansText = q.type === "是非" ? (q.answer === "O" ? "O（對）" : "X（錯）") : q.answer;
+    const ansText = q.type === "是非" ? (q.answer === "O" ? "O（對）" : "X（錯）") : q.accept ? q.accept.join(" 或 ") : q.answer;
     return `<section class="reveal">
       <p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "答對" : `答錯，正確答案是 ${ansText}`}</p>
       ${years}
-      <p class="explain">${rich(q.explain)}</p>
+      <p class="explain">${rich(q.explain)}</p>${imgTags(q.eimgs, "qimg eimg")}
       <p class="src">來源：${esc(q.source)}${rec ? `｜這題你做過 ${rec.n} 次、對 ${rec.ok} 次` : ""}</p>
     </section>`;
   }
