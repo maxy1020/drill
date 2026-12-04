@@ -15,12 +15,11 @@ window.startDrill = (ALL, cfg) => {
   }
   function save() { localStorage.setItem(KEY, JSON.stringify(store)); }
   const starred = (id) => !!(store.star[id] && store.star[id].on);
-  const hidden = (id) => !!(store.hide[id] && store.hide[id].on);   // 先隱藏（少考或太難）
 
   const prefs = store.prefs;
   prefs.subject ||= "生死學";
   prefs.bank ||= "考古";
-  prefs.mode ||= "random";
+  if (!prefs.mode || prefs.mode === "hidden") prefs.mode = "random";   // 「先隱藏」功能已移除
   prefs.lectures ||= {};
 
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -109,7 +108,6 @@ window.startDrill = (ALL, cfg) => {
     }
     const pct = qs.length ? Math.round((done / qs.length) * 100) : 0;
     const stars = qs.filter((q) => starred(q.id)).length;
-    const hides = qs.filter((q) => hidden(q.id)).length;
     $("#stats").innerHTML = `
       <div class="meter" aria-hidden="true"><i style="width:${pct}%"></i></div>
       <table>
@@ -118,7 +116,6 @@ window.startDrill = (ALL, cfg) => {
         <tr><td>${isAnki() ? "最近一次記得" : "最近一次答對"}</td><td>${right}</td></tr>
         <tr><td>${isAnki() ? "最近一次不記得" : "最近一次答錯"}</td><td>${wrong}</td></tr>
         <tr><td>標記</td><td>${stars}</td></tr>
-        <tr><td>先隱藏</td><td>${hides}</td></tr>
       </table>`;
   }
 
@@ -142,7 +139,6 @@ window.startDrill = (ALL, cfg) => {
     const codes = new Set(selected());
     let qs = pool().filter((q) => codes.has(q.code));
     const m = prefs.mode;
-    qs = qs.filter((q) => (m === "hidden") === hidden(q.id));   // 隱藏的題只在「只看隱藏的題」出現
     if (m === "wrong") qs = qs.filter((q) => store.rec[q.id] && !store.rec[q.id].last);
     if (m === "star") qs = qs.filter((q) => starred(q.id));
     if (m === "fresh") qs = qs.filter((q) => !store.rec[q.id]);
@@ -152,11 +148,11 @@ window.startDrill = (ALL, cfg) => {
   }
 
   // ---- 加密的題目附圖：data/img/<名稱>.bin = iv(12) + AES-GCM 密文，用解鎖題庫的同一把金鑰 ----
-  const imgCache = new Map();
+  const imgCache = new Map(), imgUrl = new Map();   // imgUrl：已解密好的圖，重畫卡片時直接帶 src，版面不會跳
   let imgKey = null;
   function imgTags(names, cls = "qimg") {
     return (names || []).filter((n) => /^[A-Za-z0-9-]{1,64}$/.test(n))
-      .map((n) => `<img class="${cls}" data-enc="${n}" alt="題目附圖（載入中）">`).join("");
+      .map((n) => imgUrl.has(n) ? `<img class="${cls}" src="${imgUrl.get(n)}" alt="題目附圖">` : `<img class="${cls}" data-enc="${n}" alt="題目附圖（載入中）">`).join("");
   }
   async function loadImgs(root) {
     for (const el of root.querySelectorAll("img[data-enc]")) {
@@ -170,7 +166,7 @@ window.startDrill = (ALL, cfg) => {
           const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.slice(0, 12) }, imgKey, buf.slice(12));
           return URL.createObjectURL(new Blob([pt], { type: "image/jpeg" }));
         })());
-        el.src = await imgCache.get(n); el.alt = "題目附圖";
+        el.src = await imgCache.get(n); el.alt = "題目附圖"; imgUrl.set(n, el.src);
       } catch { imgCache.delete(n); el.alt = "圖片載入失敗，請檢查網路後重新整理"; }
     }
   }
@@ -179,7 +175,7 @@ window.startDrill = (ALL, cfg) => {
   function render() {
     const card = $("#card");
     if (!deck.length) {
-      const why = { wrong: "目前沒有答錯的題。", star: "還沒有標記任何題。", fresh: "這個範圍的題都做過了。", hidden: "沒有隱藏的題。" }[prefs.mode]
+      const why = { wrong: "目前沒有答錯的題。", star: "還沒有標記任何題。", fresh: "這個範圍的題都做過了。" }[prefs.mode]
         || "選取的堂次裡沒有題目。";
       card.innerHTML = `<p class="empty">${why}換個範圍或模式，再按「用這個範圍開始」。</p>`;
       $("#progress").textContent = "";
@@ -247,7 +243,7 @@ window.startDrill = (ALL, cfg) => {
     sess[idx] = { pick: [], ok };
     record(q, ok);
     render(); renderStats();
-    $("#nextBtn").focus();
+    $("#nextBtn").focus({ preventScroll: true });
   }
   function record(q, ok) {
     const r = store.rec[q.id] || { n: 0, ok: 0 };
@@ -258,8 +254,6 @@ window.startDrill = (ALL, cfg) => {
     const q = deck[idx]; if (!q) return;
     $("#starBtn").setAttribute("aria-pressed", String(starred(q.id)));
     $("#starBtn").textContent = starred(q.id) ? "已標記" : "標記";
-    $("#hideBtn").setAttribute("aria-pressed", String(hidden(q.id)));
-    $("#hideBtn").textContent = hidden(q.id) ? "取消隱藏" : "先隱藏";
   }
 
   function optBtn(k, t, tf) {
@@ -286,7 +280,7 @@ window.startDrill = (ALL, cfg) => {
     sess[idx] = { pick: [...picks], ok };
     record(q, ok);
     render(); renderStats();
-    $("#nextBtn").focus();
+    $("#nextBtn").focus({ preventScroll: true });
   }
 
   function paint(q, done) {
@@ -328,7 +322,7 @@ window.startDrill = (ALL, cfg) => {
   }
 
   function setNav(on) {
-    ["#prevBtn", "#starBtn", "#hideBtn", "#nextBtn"].forEach((s) => ($(s).disabled = !on));
+    ["#prevBtn", "#starBtn", "#nextBtn"].forEach((s) => ($(s).disabled = !on));
     if (on) $("#prevBtn").disabled = idx === 0;
   }
   function go(d) {
@@ -336,7 +330,7 @@ window.startDrill = (ALL, cfg) => {
     if (n < 0 || n > deck.length) return;
     // 字卡翻面後沒有自評就往下 → 當作「不記得」；只有特別按「記得」的才不進錯題
     const q = deck[idx];
-    if (d > 0 && q && q.type === "字卡" && flips[idx] && !sess[idx] && !hidden(q.id)) {
+    if (d > 0 && q && q.type === "字卡" && flips[idx] && !sess[idx]) {
       sess[idx] = { pick: [], ok: false }; record(q, false); renderStats();
     }
     idx = n; render(); $("#card").focus({ preventScroll: true });
@@ -355,11 +349,6 @@ window.startDrill = (ALL, cfg) => {
   $("#starBtn").addEventListener("click", () => {
     const q = deck[idx]; if (!q) return;
     store.star[q.id] = { on: !starred(q.id), t: Date.now() };
-    save(); paintStar(); renderStats(); Sync.soon();
-  });
-  $("#hideBtn").addEventListener("click", () => {
-    const q = deck[idx]; if (!q) return;
-    store.hide[q.id] = { on: !hidden(q.id), t: Date.now() };
     save(); paintStar(); renderStats(); Sync.soon();
   });
   $("#resetBtn").addEventListener("click", () => {
@@ -393,7 +382,6 @@ window.startDrill = (ALL, cfg) => {
     if (k === "ARROWLEFT") return go(-1);
     if (k === "ARROWRIGHT" && sess[idx]) return go(1);
     if (k === "S") return $("#starBtn").click();
-    if (k === "H") return $("#hideBtn").click();
     if (sess[idx]) return;
     if (q.type === "是非" && (k === "O" || k === "X")) return choose(k);
     if (q.type !== "是非") {
@@ -426,8 +414,8 @@ window.startDrill = (ALL, cfg) => {
         const { state } = await res.json();
         Object.assign(store, DrillMerge.merge(store, state)); // 送出後這段期間的新作答也一起保留
         save(); renderStats(); paintStar();
-        // 只在開頁後第一次同步、還沒作答時重排（別台裝置的錯題／標記／先隱藏會影響題目範圍）；之後的同步不換題
-        if (this.first && !sess.some(Boolean) && (["wrong", "star", "fresh", "hidden"].includes(prefs.mode) || Object.keys(store.hide).length)) start();
+        // 只在開頁後第一次同步、還沒作答時重排（別台裝置的錯題／標記會影響題目範圍）；之後的同步不換題
+        if (this.first && !sess.some(Boolean) && ["wrong", "star", "fresh"].includes(prefs.mode)) start();
         this.first = false;
         status("ok");
       } catch (e) {

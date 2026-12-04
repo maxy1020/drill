@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=d68274b2">
+<link rel="stylesheet" href="style.css?v=d11e5a83">
 </head>
 <body data-subject="生死學" class="locked">
 <div class="gate" id="gate">
@@ -54,7 +54,6 @@
         <label class="radio"><input type="radio" name="mode" value="wrong"> 只刷錯過的題</label>
         <label class="radio"><input type="radio" name="mode" value="star"> 只刷標記的題</label>
         <label class="radio"><input type="radio" name="mode" value="fresh"> 只刷還沒做過的</label>
-        <label class="radio"><input type="radio" name="mode" value="hidden"> 只看先隱藏的題</label>
       </fieldset>
       <button class="primary wide" id="startBtn">用這個範圍開始</button>
     </details>
@@ -75,17 +74,16 @@
     <nav class="nav">
       <button id="prevBtn">上一題</button>
       <button id="starBtn" aria-pressed="false">標記</button>
-      <button id="hideBtn" aria-pressed="false" title="少考或太難，先不出現；到「只看先隱藏的題」可以取消">先隱藏</button>
       <button class="primary" id="nextBtn">下一題</button>
     </nav>
-    <p class="keys">鍵盤：1–6 或 A–F 選答案、O/X 答是非題、Enter 送出或下一題、← 上一題、S 標記、H 先隱藏；字卡：Enter／空白鍵翻面再下一張（當作不記得）、1 記得、2 不記得</p>
+    <p class="keys">鍵盤：1–6 或 A–F 選答案、O/X 答是非題、Enter 送出或下一題、← 上一題、S 標記；字卡：Enter／空白鍵翻面再下一張（當作不記得）、1 記得、2 不記得</p>
   </main>
 </div>
 
 <script src="config.js?v=1a89e2b9"></script>
 <script src="merge.js?v=3665827a"></script>
 <script src="data/questions.enc.js?v=3f6db7aa"></script>
-<script src="app.js?v=c83d3335"></script>
+<script src="app.js?v=141443db"></script>
 <script src="gate.js?v=51d7ab5b"></script>
 </body>
 </html>

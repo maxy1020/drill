@@ -131,9 +131,16 @@ with sync_playwright() as p:
     check(pg.locator(".chip-group").all_text_contents() == ["B05", "B06", "B07", "B08", "B09", "B10"] and pg.locator("#lectureChips .chip").count() == 21,
           "內科：21 份卷依 B05–B10 分組")
     pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="B05A"]'); pg.check('input[value="order"]'); pg.click("#startBtn")
-    pg.wait_for_function("document.querySelector('.qimg[data-enc]') && document.querySelector('.qimg[data-enc]').naturalWidth > 100", timeout=15000)
+    pg.wait_for_function("document.querySelector('.qimg') && document.querySelector('.qimg').naturalWidth > 100", timeout=15000)
     check("第 1 / 50 題" in pg.text_content("#progress"), "內科：B05A 第 1 題的加密心電圖解密顯示")
-    for _ in range(7):
+    pg.evaluate("scrollTo(0, 250)"); y0 = pg.evaluate("scrollY")
+    pg.keyboard.press("1")
+    check(pg.evaluate("!!document.querySelector('.qimg:not([data-enc])[src^=\"blob:\"]')") and pg.query_selector(".reveal") is not None,
+          "內科：作答後重畫，已解密的圖直接沿用（不會先消失再出現）")
+    pg.wait_for_timeout(300)
+    check(pg.evaluate("scrollY") == y0, f"作答後畫面不會自己捲動（{y0} → {pg.evaluate('scrollY')}）")
+    pg.keyboard.press("Enter")
+    for _ in range(6):
         pg.keyboard.press("1"); pg.keyboard.press("Enter")
     check(pg.locator(".opt").count() == 4 and "(4) HBsAg" in pg.text_content(".stem"), "內科：「敘述＋組合選項」題拆回 4 個選項、敘述併入題幹")
     pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="B07E"]'); pg.click("#startBtn")
@@ -187,15 +194,8 @@ with sync_playwright() as p:
     check(pg.text_content("#starBtn") == "已標記", "標記按鈕")
     pg.check('input[value="star"]'); pg.click("#startBtn")
     check("第 1 / 1 題" in pg.text_content("#progress"), "標記模式只出 1 題")
-    # 先隱藏
-    total = lambda: int(pg.text_content("#progress").split("/")[1].split()[0])
-    pg.check('input[value="order"]'); pg.click("#startBtn"); n0 = total(); first = pg.text_content(".stem")
-    pg.keyboard.press("h")
-    check(pg.text_content("#hideBtn") == "取消隱藏" and "先隱藏" in pg.text_content("#stats"), "H 鍵先隱藏這題")
-    pg.click("#startBtn")
-    check(total() == n0 - 1 and pg.text_content(".stem") != first, f"隱藏的題不再出現（{n0} → {total()}）")
-    pg.check('input[value="hidden"]'); pg.click("#startBtn")
-    check("第 1 / 1 題" in pg.text_content("#progress") and pg.text_content(".stem") == first, "「只看先隱藏的題」出現那一題")
+    check(pg.query_selector("#hideBtn") is None and pg.query_selector('input[value="hidden"]') is None and "先隱藏" not in pg.text_content("body"),
+          "「先隱藏」功能已移除")
     # 重新整理後紀錄還在
     pg.reload()
     pg.wait_for_selector("body:not(.locked)")
@@ -216,10 +216,7 @@ with sync_playwright() as p:
         B.check('input[value="order"]'); B.click("#startBtn")
         B.click(".opt >> nth=0")
         if B.query_selector("#submitBtn"): B.click("#submitBtn")
-        B.click("#nextBtn"); B.click("#starBtn"); B.click("#hideBtn")
-        b_now = B.text_content("#progress") + B.text_content(".stem")
-        B.wait_for_timeout(2500); B.wait_for_function(synced, timeout=10000)
-        check(B.text_content("#progress") + B.text_content(".stem") == b_now, "有先隱藏的題時，作答後自動同步不會換題")
+        B.click("#nextBtn"); B.click("#starBtn")
         B.click("#nextBtn"); b_now = B.text_content("#progress") + B.text_content(".stem")
         B.click(".opt >> nth=1")
         if B.query_selector("#submitBtn"): B.click("#submitBtn")
@@ -231,14 +228,11 @@ with sync_playwright() as p:
         A.wait_for_function("Object.values(JSON.parse(localStorage.getItem('drill-v1')).star).filter(s=>s.on).length === 2", timeout=10000)
         check(A.text_content("#progress") + A.text_content(".stem") == a_now, "切回分頁同步後停在原本那題")
         check(True, "平板新加的標記在切回電腦分頁時同步回來")
-        hides = "Object.values(JSON.parse(localStorage.getItem('drill-v1')).hide).filter(s=>s.on).length"
-        check(A.evaluate(hides) == 2, "平板的「先隱藏」也同步回電腦")
         A.click("#resetBtn"); A.click("#resetBtn")
         A.wait_for_timeout(500); A.wait_for_function(synced, timeout=10000)
         B.click("#syncBox summary"); B.click("#syncNow")
         B.wait_for_function(f"{recs} === 0", timeout=10000)
         check(True, "電腦清除紀錄後，平板同步也清空")
-        check(A.evaluate(hides) == 2 and B.evaluate(hides) == 2, "清除作答紀錄不會清掉「先隱藏」")
         bad = new_ctx(b).new_page()
         bad.route("https://sync.test/**", lambda r: r.abort())
         unlock(bad)
