@@ -426,7 +426,8 @@ window.startDrill = (ALL, cfg) => {
         const { state } = await res.json();
         Object.assign(store, DrillMerge.merge(store, state)); // 送出後這段期間的新作答也一起保留
         save(); renderStats(); paintStar();
-        if (this.first && !sess.some(Boolean) && ["wrong", "star", "fresh", "hidden"].includes(prefs.mode) || Object.keys(store.hide).length) start();
+        // 只在開頁後第一次同步、還沒作答時重排（別台裝置的錯題／標記／先隱藏會影響題目範圍）；之後的同步不換題
+        if (this.first && !sess.some(Boolean) && (["wrong", "star", "fresh", "hidden"].includes(prefs.mode) || Object.keys(store.hide).length)) start();
         this.first = false;
         status("ok");
       } catch (e) {

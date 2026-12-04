@@ -214,9 +214,13 @@ with sync_playwright() as p:
         B.click(".opt >> nth=0")
         if B.query_selector("#submitBtn"): B.click("#submitBtn")
         B.click("#nextBtn"); B.click("#starBtn"); B.click("#hideBtn")
+        b_now = B.text_content("#progress") + B.text_content(".stem")
         B.wait_for_timeout(2500); B.wait_for_function(synced, timeout=10000)
+        check(B.text_content("#progress") + B.text_content(".stem") == b_now, "有先隱藏的題時，作答後自動同步不會換題")
+        a_now = A.text_content("#progress") + A.text_content(".stem")
         A.evaluate("document.dispatchEvent(new Event('visibilitychange'))")   # 模擬切回電腦的分頁
         A.wait_for_function("Object.values(JSON.parse(localStorage.getItem('drill-v1')).star).filter(s=>s.on).length === 2", timeout=10000)
+        check(A.text_content("#progress") + A.text_content(".stem") == a_now, "切回分頁同步後停在原本那題")
         check(True, "平板新加的標記在切回電腦分頁時同步回來")
         hides = "Object.values(JSON.parse(localStorage.getItem('drill-v1')).hide).filter(s=>s.on).length"
         check(A.evaluate(hides) == 2, "平板的「先隱藏」也同步回電腦")
