@@ -317,6 +317,8 @@ def main():
             by.setdefault((q["subject"], q["bank"]), 0)
             by[(q["subject"], q["bank"])] += 1
         print(f"輸出 {OUT}：共 {len(allq)} 題", {f"{s}/{b}": n for (s, b), n in sorted(by.items())})
+        import stamp
+        stamp.main()
 
 
 if __name__ == "__main__":

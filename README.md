@@ -15,6 +15,7 @@
 - 眼科考古以 `../../門診急診/眼科/眼科考古題與詳解整理.md` 為準（`scripts/oph.py` 解析：第 1–20 題依「變體 [卷別]」展開成各卷版本，第 21–23 題問答做成翻面字卡）。改 MD 後重跑 build.py 即可。
 ```bash
 python3 scripts/build.py          # 檢查題庫格式 → 重新加密輸出 data/questions.enc.js
+python3 scripts/stamp.py          # 只改 app.js / style.css 時跑：更新 index.html 的 ?v= 版本號，瀏覽器才會抓新版（build.py 會自動跑）
 python3 scripts/smoke_test.py /tmp --sync http://localhost:8787   # 選用：先在 sync-worker/ 跑 npx wrangler dev --local --port 8787
 git add -A && git commit -m "更新題庫" && git push
 ```

@@ -20,6 +20,9 @@ def check(cond, msg):
     print(("PASS " if cond else "FAIL ") + msg)
     if not cond: fails.append(msg)
 
+sys.path.insert(0, str(ROOT / "scripts")); import stamp
+check(stamp.stamped() == (ROOT / "index.html").read_text(encoding="utf-8"), "index.html 的 css/js 版本號是最新的（不是的話先跑 python3 scripts/stamp.py）")
+
 def serve(route):
     path = ROOT / route.request.url.split("drill.test/", 1)[1].split("#")[0].split("?")[0]
     if path.is_file() and ROOT in path.resolve().parents:
@@ -217,6 +220,12 @@ with sync_playwright() as p:
         b_now = B.text_content("#progress") + B.text_content(".stem")
         B.wait_for_timeout(2500); B.wait_for_function(synced, timeout=10000)
         check(B.text_content("#progress") + B.text_content(".stem") == b_now, "有先隱藏的題時，作答後自動同步不會換題")
+        B.click("#nextBtn"); b_now = B.text_content("#progress") + B.text_content(".stem")
+        B.click(".opt >> nth=1")
+        if B.query_selector("#submitBtn"): B.click("#submitBtn")
+        B.wait_for_timeout(2500); B.wait_for_function(synced, timeout=10000)
+        check(B.text_content("#progress") + B.text_content(".stem") == b_now and B.query_selector(".reveal") is not None,
+              "作答後等自動同步，仍停在這題看詳解")
         a_now = A.text_content("#progress") + A.text_content(".stem")
         A.evaluate("document.dispatchEvent(new Event('visibilitychange'))")   # 模擬切回電腦的分頁
         A.wait_for_function("Object.values(JSON.parse(localStorage.getItem('drill-v1')).star).filter(s=>s.on).length === 2", timeout=10000)
