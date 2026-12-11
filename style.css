@@ -22,6 +22,10 @@ body[data-subject="眼科"] {
   --accent: #2f7566;           /* 眼科：深青 */
   --accent-soft: #dfeeea;
 }
+body[data-subject="麻醉"] {
+  --accent: #3d5a8a;           /* 麻醉：靛藍 */
+  --accent-soft: #e2e8f3;
+}
 body[data-subject="內科"] {
   --accent: #8c3b3b;           /* 內科：磚紅 */
   --accent-soft: #f3e3e1;
@@ -40,6 +44,7 @@ body[data-subject="Anki"] {
   body[data-subject="Anki"] { --accent: #e0b070; --accent-soft: #3a2e1e; }
   body[data-subject="眼科"] { --accent: #7fcfbc; --accent-soft: #1c3631; }
   body[data-subject="內科"] { --accent: #f0a097; --accent-soft: #3d2423; }
+  body[data-subject="麻醉"] { --accent: #9db5e0; --accent-soft: #1f2a3d; }
 }
 
 * { box-sizing: border-box; }

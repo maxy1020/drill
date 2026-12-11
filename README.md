@@ -1,4 +1,4 @@
-# 大五上刷題：生死學・放射線學（上）・Anki 三科字卡・眼科考古・內科考古
+# 大五上刷題：麻醉考古・放射線學（上）・Anki 字卡・內科考古
 
 刷題網站，用 GitHub Pages 提供，題庫需要密碼才能解開。作答紀錄可以跨裝置同步。
 
@@ -12,7 +12,10 @@
 
 ## 更新題目（需要本機的題庫原始檔與 `scripts/secrets.json`，兩者都不在 repo 裡）
 - 內科考古讀 `../../內科/_export/`（Codex 前處理的 questions.jsonl + img/），由 `scripts/im.py` 修正已知問題後轉成題目。圖片在 build 時逐張加密成 `data/img/*.bin`，網頁打開題目時才用同一把金鑰解密。
-- 眼科考古以 `../../門診急診/眼科/眼科考古題與詳解整理.md` 為準（`scripts/oph.py` 解析：第 1–20 題依「變體 [卷別]」展開成各卷版本，第 21–23 題問答做成翻面字卡）。改 MD 後重跑 build.py 即可。
+- 麻醉考古直接讀 `../麻醉學/B11麻醉考古題目.pdf` 與 `B11麻醉考古詳解.pdf`（`scripts/ane.py`）。題號與選項字母在 PDF 裡是小圖片，依版面位置切題；答案取詳解表，並和每段的簡答表交叉比對，不一致會在 build 時報 WARN。原卷缺選項或沒有標準答案的題、問答題做成翻面字卡；題目與詳解的附圖裁成 PNG 後加密。
+- 放射考古附圖：`python3 scripts/rad_figs.py` 從 `../放射線學（上）/B11放射考古題目.pdf` 裁出原卷影像到 `題庫/圖/RAD/`（檔名＝出處，如 `B10-單選-5-1.png`），題目用 `附圖：` 欄位引用，build 時加密成 `data/img/rad-*.bin`。對應表在 `題庫/圖/RAD/_mapping.md`。
+- 已下架：生死學、眼科（2026-12-10）。在 `scripts/build.py` 的 `RETIRED` 拿掉科目名稱、`index.html` 加回按鈕就會恢復；Anki 字卡依牌組科目一起拿掉。
+- （已下架）眼科考古以 `../../門診急診/眼科/眼科考古題與詳解整理.md` 為準（`scripts/oph.py` 解析：第 1–20 題依「變體 [卷別]」展開成各卷版本，第 21–23 題問答做成翻面字卡）。改 MD 後重跑 build.py 即可。
 ```bash
 python3 scripts/build.py          # 檢查題庫格式 → 重新加密輸出 data/questions.enc.js
 python3 scripts/stamp.py          # 只改 app.js / style.css 時跑：更新 index.html 的 ?v= 版本號，瀏覽器才會抓新版（build.py 會自動跑）

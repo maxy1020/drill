@@ -17,7 +17,8 @@ window.startDrill = (ALL, cfg) => {
   const starred = (id) => !!(store.star[id] && store.star[id].on);
 
   const prefs = store.prefs;
-  prefs.subject ||= "生死學";
+  // 科目以上方按鈕為準：已下架的科目（生死學、眼科）或沒設定過 → 麻醉考古
+  if (![...document.querySelectorAll("#subjectSeg button")].some((b) => b.dataset.v === prefs.subject)) prefs.subject = "麻醉";
   prefs.bank ||= "考古";
   if (!prefs.mode || prefs.mode === "hidden") prefs.mode = "random";   // 「先隱藏」功能已移除
   prefs.lectures ||= {};
@@ -25,7 +26,7 @@ window.startDrill = (ALL, cfg) => {
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const isAnki = () => prefs.subject === "Anki";
-  const oneBank = () => isAnki() || prefs.subject === "眼科" || prefs.subject === "內科";   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
+  const oneBank = () => isAnki() || ["眼科", "內科", "麻醉"].includes(prefs.subject);   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
   const poolKey = () => (oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
   const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)));
   // Anki 字卡內容是 HTML（<b>、<br>、<small>）：先全部跳脫，再只放回這幾個標籤
@@ -122,7 +123,7 @@ window.startDrill = (ALL, cfg) => {
   function refreshAll() {
     document.body.dataset.subject = prefs.subject;
     $("#bankSeg").hidden = oneBank();
-    $("#chipLegend").textContent = ["眼科", "內科"].includes(prefs.subject) ? "考卷（可複選，全選就全部混在一起）" : "堂次";
+    $("#chipLegend").textContent = ["眼科", "內科", "麻醉"].includes(prefs.subject) ? "考卷（可複選，全選就全部混在一起）" : "堂次";
     $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);

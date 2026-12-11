@@ -33,6 +33,8 @@ def serve(route):
 def new_ctx(b, **kw):
     ctx = b.new_context(**kw)
     ctx.route("https://drill.test/**", serve)
+    # Google 字型是外部資源：網路抖動會出現 ERR_CONNECTION_RESET，和網站本身無關 → 測試時回空內容
+    ctx.route(lambda u: "fonts.googleapis.com" in u or "fonts.gstatic.com" in u, lambda r: r.fulfill(status=200, body=""))
     # 測試用自己的隨機同步碼，不會動到真正的紀錄；沒給 --sync 時完全不連同步伺服器
     if sync_url:   # 公開網頁不能直接連 localhost（Chrome Private Network Access），用 https://sync.test 轉送
         ctx.route("https://sync.test/**", lambda r: r.fulfill(response=r.fetch(url=r.request.url.replace("https://sync.test", sync_url))))
@@ -62,7 +64,11 @@ with sync_playwright() as p:
     check(pg.evaluate("QUESTIONS.length") > 0, "正確密碼解鎖題庫")
     pg.reload(); pg.wait_for_selector("body:not(.locked)", timeout=5000)
     check(True, "重新整理後不用再輸入密碼")
-    for subj in ["生死學", "放射線學上"]:
+    check(pg.evaluate("document.body.dataset.subject") == "麻醉", "第一次打開預設麻醉考古")
+    check(pg.locator("#subjectSeg button").all_text_contents() == ["麻醉考古", "放射線學", "Anki 字卡", "內科考古"]
+          and pg.evaluate('!QUESTIONS.some(q=>q.subject==="生死學"||q.subject==="眼科"||q.origin==="生死學")'),
+          "生死學、眼科已下架（按鈕與題目都沒有）")
+    for subj in ["放射線學上"]:
         for bank in ["考古", "共筆"]:
             pg.click(f'#subjectSeg button[data-v="{subj}"]'); pg.click(f'#bankSeg button[data-v="{bank}"]')
             n = pg.evaluate(f'QUESTIONS.filter(q=>q.subject==="{subj}"&&q.bank==="{bank}").length')
@@ -73,8 +79,8 @@ with sync_playwright() as p:
     pg.click('#subjectSeg button[data-v="Anki"]')
     nA = pg.evaluate('QUESTIONS.filter(q=>q.bank==="字卡").length')
     check(not pg.is_visible("#bankSeg") and "A社" in pg.text_content("#aiNote"), "Anki：隱藏題庫切換、顯示 A社生成說明")
-    check(f"/ {nA} 張" in pg.text_content("#progress") and nA == 660, f"Anki：進度顯示 {nA} 張")
-    check(pg.locator(".chip-group").all_text_contents() == ["生死學", "放射線學", "麻醉學"], "Anki：堂次依三科分組")
+    check(f"/ {nA} 張" in pg.text_content("#progress") and nA == 420, f"Anki：進度顯示 {nA} 張")
+    check(pg.locator(".chip-group").all_text_contents() == ["放射線學", "麻醉學"], "Anki：堂次依兩科分組（生死學已下架）")
     check(pg.query_selector(".reveal") is None and "A社生成" in pg.text_content(".meta"), "Anki：翻面前只看到正面、標示 A社生成")
     pg.keyboard.press(" ")
     back = pg.inner_html(".fc-back")
@@ -96,35 +102,40 @@ with sync_playwright() as p:
     check(sorted(ak) == [False, False, False, True], f"Anki：自評結果寫入紀錄，沒按的當作不記得 {ak}")
     pg.check('input[value="wrong"]'); pg.click("#startBtn")
     check("第 1 / 3 張" in pg.text_content("#progress"), "Anki：只刷錯過的題 → 出現不記得＋沒自評的 3 張")
-    for subj, pre in [("麻醉學", "ANE"), ("生死學", "SD"), ("放射線學", "RAD")]:
+    for subj, pre in [("麻醉學", "ANE"), ("放射線學", "RAD")]:
         pg.click(f'#subjActions button:has-text("只選{subj}")')
         on = pg.eval_on_selector_all('#lectureChips .chip[aria-pressed="true"]', "bs => bs.map(b => b.title.split(' ')[0])")
         check(on and all(c.startswith(pre) for c in on) and len(on) == pg.evaluate(f"new Set(QUESTIONS.filter(q=>q.bank==='字卡'&&q.code.startsWith('{pre}')).map(q=>q.code)).size"),
               f"Anki：「只選{subj}」只選到 {len(on)} 堂 {pre}")
     pg.click("#allLectures")
-    # 眼科考古：依考卷分、可全部混在一起
-    pg.click('#subjectSeg button[data-v="眼科"]')
-    nO = pg.evaluate('QUESTIONS.filter(q=>q.subject==="眼科").length')
-    check(not pg.is_visible("#bankSeg") and pg.query_selector(".ai-note:not([hidden])") is None, "眼科：隱藏題庫切換、沒有 A社說明")
-    check(pg.locator(".chip-group").all_text_contents() == ["112 學年度", "113 學年度"] and pg.locator("#lectureChips .chip").count() == 8,
-          "眼科：8 份考卷依學年分組")
+    # 麻醉考古：B10–B03 八份卷＋18 段各老師舊題，可全部混在一起
+    pg.click('#subjectSeg button[data-v="麻醉"]')
+    nM = pg.evaluate('QUESTIONS.filter(q=>q.subject==="麻醉").length')
+    check(not pg.is_visible("#bankSeg") and pg.query_selector(".ai-note:not([hidden])") is None and "考卷" in pg.text_content("#chipLegend"),
+          "麻醉：隱藏題庫切換、沒有 A社說明")
+    check(pg.locator(".chip-group").all_text_contents() == ["歷屆考卷", "各老師舊題"] and pg.locator("#lectureChips .chip").count() == 26,
+          "麻醉：8 份卷＋18 段老師舊題分兩組")
     pg.check('input[value="order"]'); pg.click("#startBtn")
-    check(f"/ {nO} " in pg.text_content("#progress"), f"眼科：全選時 {nO} 題混在一起")
-    pg.click('#subjActions button:has-text("只選 112")')
+    check(f"/ {nM} " in pg.text_content("#progress"), f"麻醉：全選時 {nM} 題混在一起")
+    pg.click('#subjActions button:has-text("只選各老師舊題")')
     on = pg.eval_on_selector_all('#lectureChips .chip[aria-pressed="true"]', "bs => bs.map(b => b.title)")
-    check(len(on) == 5 and all(t.startswith("08") for t in on), "眼科：「只選 112 學年度」選到 5 份 08 卷")
-    pg.click("#noLectures"); pg.click('#lectureChips .chip[title="08E1 卷"]'); pg.click("#startBtn")
-    check("第 1 / 24 題" in pg.text_content("#progress") and "石原氏" in pg.text_content(".opts"), "眼科：只選 08E1 卷 → 24 題，從第 1 題開始")
+    check(len(on) == 18 and all(t.startswith("T") for t in on), "麻醉：「只選各老師舊題」選到 18 段")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title="B10 卷"]'); pg.click("#startBtn")
+    check("第 1 / 40 張" in pg.text_content("#progress") and pg.is_visible("#flipBtn") and "與醫師再討論" in pg.text_content(".stem"),
+          "麻醉：B10 卷 40 題；第 1 題原卷選項缺，改成翻面字卡")
+    pg.click("#flipBtn")
+    check("答案：A" in pg.text_content(".fc-back") and "Clopidogrel" in pg.text_content(".fc-back"), "麻醉：翻面看到答案與詳解")
+    pg.click("#nextBtn")
+    check("72-year-old" in pg.text_content(".stem") and pg.locator(".opt").count() == 5, "麻醉：缺題略過，接著是 B10 第 3 題（5 個選項）")
+    pg.keyboard.press("3")
+    check(pg.text_content(".verdict") == "答對" and "B10・單選第 3 題" in pg.text_content(".src"), "麻醉：B10 第 3 題答案 C，來源標出卷別題號")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="T03 "]'); pg.click("#startBtn")
+    for _ in range(4):
+        pg.keyboard.press("1"); pg.keyboard.press("Enter")
+    pg.wait_for_function("document.querySelector('.qimg') && document.querySelector('.qimg').naturalWidth > 100", timeout=15000)
+    check("airway" in pg.text_content(".stem") and "Mallampati" in pg.text_content(".opts"), "麻醉：老師舊題第 5 題的口腔附圖解密顯示")
     pg.keyboard.press("1")
-    check(pg.text_content(".verdict") == "答對" and "08E1 卷・第 1 題" in pg.text_content(".src"), "眼科：08E1 版第 1 題答案 A，來源標出卷別與題號")
-    for _ in range(19):
-        pg.keyboard.press("Enter"); pg.keyboard.press("1")
-    check("第 20 題" in pg.text_content(".src") and pg.evaluate("document.querySelector('.qimg') && document.querySelector('.qimg').naturalWidth > 0"),
-          "眼科：第 20 題顯示裂隙燈附圖")
-    pg.keyboard.press("Enter")
-    check(pg.is_visible("#flipBtn") and pg.query_selector(".ai-badge") is None and "RAPD" in pg.text_content(".stem"), "眼科：第 21 題問答用翻面字卡、不標 A社")
-    pg.keyboard.press(" ")
-    check("Swinging flashlight" in pg.text_content(".fc-back"), "眼科：翻面看到詳解")
+    check(pg.text_content(".verdict") == "答對", "麻醉：Mallampati 附圖題答案 A（依詳解）")
     pg.click("#allLectures")
     # 內科考古：21 份卷、圖片加密後在瀏覽器解密
     pg.click('#subjectSeg button[data-v="內科"]')
@@ -150,8 +161,15 @@ with sync_playwright() as p:
     check("combo test" in pg.text_content(".stem") and pg.text_content(".verdict") == "答對", "內科：詳解標 A/D 的題選 D 也算對")
     pg.click("#allLectures")
     pg.check('input[value="random"]')
-    pg.click('#subjectSeg button[data-v="生死學"]')
-    check(pg.is_visible("#bankSeg"), "切回生死學後題庫切換回來")
+    pg.click('#subjectSeg button[data-v="放射線學上"]')
+    check(pg.is_visible("#bankSeg"), "切回放射線學後題庫切換回來")
+    # 放射考古：原卷截圖加密後在瀏覽器解密（RADK3-001 = B10 單選 5，兩張圖）
+    pg.click('#bankSeg button[data-v="考古"]')
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="RAD09 "]'); pg.check('input[value="order"]'); pg.click("#startBtn")
+    pg.wait_for_function("[...document.querySelectorAll('.qimg')].length === 2 && [...document.querySelectorAll('.qimg')].every(i => i.naturalWidth > 100)", timeout=15000)
+    check("progressive lower extremity" in pg.text_content(".stem") and "原題附圖" not in pg.text_content(".stem"),
+          "放射：B10 單選 5 的兩張原卷截圖解密顯示，替代文字已拿掉")
+    pg.click("#allLectures"); pg.check('input[value="random"]')
     # 找一個有題的題庫做作答流程
     pools = pg.evaluate('[...new Set(QUESTIONS.map(q=>q.subject+"|"+q.bank))]')
     subj, bank = pools[0].split("|")
@@ -196,6 +214,13 @@ with sync_playwright() as p:
     check("第 1 / 1 題" in pg.text_content("#progress"), "標記模式只出 1 題")
     check(pg.query_selector("#hideBtn") is None and pg.query_selector('input[value="hidden"]') is None and "先隱藏" not in pg.text_content("body"),
           "「先隱藏」功能已移除")
+    # 舊裝置記著已下架的科目 → 打開時改到麻醉
+    old = new_ctx(b).new_page()
+    old.add_init_script("localStorage.getItem('drill-v1') || localStorage.setItem('drill-v1', JSON.stringify({prefs: {subject: '生死學', bank: '考古'}}))")
+    unlock(old)
+    check(old.evaluate("document.body.dataset.subject") == "麻醉" and "/" in old.text_content("#progress"), "舊裝置記著生死學 → 自動改成麻醉考古")
+    old.context.unroute_all(behavior='ignoreErrors')   # 同步請求可能還在路上，先撤掉轉送再關
+    old.context.close()
     # 重新整理後紀錄還在
     pg.reload()
     pg.wait_for_selector("body:not(.locked)")

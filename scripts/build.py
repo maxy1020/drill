@@ -22,7 +22,12 @@ GRAM, COPY_RATIO = 12, 0.5
 OPH_DIR = ROOT.parent.parent / "門診急診" / "眼科"           # 眼科考古：以這份 MD 為準
 OPH = OPH_DIR / "眼科考古題與詳解整理.md"
 IM_EXPORT = ROOT.parent.parent / "內科" / "_export"            # 內科核心考古：Codex 前處理的輸出
+ANE_DIR = ROOT.parent / "麻醉學"                                # 麻醉考古：B11 共筆的題目／詳解 PDF，由 ane.py 直接解析
+ANE_Q, ANE_A = ANE_DIR / "B11麻醉考古題目.pdf", ANE_DIR / "B11麻醉考古詳解.pdf"
 IMG_OUT = ROOT / "data" / "img"                                 # 加密後的題目附圖（每張一個 .bin）
+RAD_IMG_DIR = BANK / "圖" / "RAD"                                 # 放射考古原卷截圖（原始檔不進 repo）
+# 已考完、不再放上網站的科目（題庫原始檔與解析程式都保留，從這裡拿掉就會恢復）。Anki 字卡依牌組科目一起拿掉。
+RETIRED = {"生死學", "眼科"}
 
 TYPES = {"單選", "多選", "是非"}
 SUBJECTS = {"生死學", "放射線學上"}
@@ -30,6 +35,16 @@ REQUIRED = ["題型", "科目", "堂次", "出處", "重複", "答案"]
 CODE_RE = re.compile(r"^(SD|RAD|ANE)(\d\d)\b")
 OPT_RE = re.compile(r"^\(([A-F])\)\s*(.+)$")
 META_RE = re.compile(r"^([^\s：]{1,4})：(.*)$")
+RAD_IMAGE_RE = re.compile(r"^(B\d\d)-(單選|多選|是非)-(\d+)(-\d+)?\.png$")
+RAD_TYPE_SLUG = {"單選": "single", "多選": "multi", "是非": "tf"}
+
+
+def rad_image_name(filename):
+    """原始 PNG 可用中文題型；加密檔名需符合 app.js 的 ASCII imgTags 檢查。"""
+    m = RAD_IMAGE_RE.fullmatch(filename)
+    if not m:
+        return None
+    return f"rad-{m[1]}-{RAD_TYPE_SLUG[m[2]]}-{m[3]}{m[4] or ''}"
 
 
 def norm(s):
@@ -56,7 +71,7 @@ def parse_file(path):
     text = path.read_text(encoding="utf-8")
     bank = path.parent.name  # 考古 / 共筆
     blocks = re.split(r"^## ", text, flags=re.M)[1:]
-    qs, errs, warns = [], [], []
+    qs, errs, warns, imgs = [], [], [], {}
     for b in blocks:
         lines = b.rstrip().split("\n")
         qid = lines[0].strip()
@@ -117,6 +132,30 @@ def parse_file(path):
             errs.append(f"{where}: 重複應為整數")
         if bank == "共筆" and not meta.get("方向"):
             errs.append(f"{where}: 共筆題缺 方向")
+        qimgs = []
+        if "附圖" in meta:
+            if bank != "考古" or meta.get("科目") != "放射線學上":
+                errs.append(f"{where}: 附圖只供放射考古題使用")
+            filenames = [s.strip() for s in meta["附圖"].split("、")]
+            if not all(filenames):
+                errs.append(f"{where}: 附圖檔名不可為空")
+            for filename in filter(None, filenames):
+                name = rad_image_name(filename)
+                if not name:
+                    errs.append(f"{where}: 附圖檔名格式錯誤：{filename}")
+                    continue
+                m = RAD_IMAGE_RE.fullmatch(filename)
+                if meta.get("出處") != f"{m[1]} {m[2]} {int(m[3])}":
+                    errs.append(f"{where}: 附圖 {filename} 與出處不符")
+                image_path = RAD_IMG_DIR / filename
+                if not image_path.is_file():
+                    errs.append(f"{where}: 附圖檔案不存在：{image_path}")
+                if name in imgs and imgs[name] != image_path:
+                    errs.append(f"{where}: 附圖加密名稱重複：{name}")
+                imgs[name] = image_path
+                qimgs.append(name)
+            if len(set(qimgs)) != len(qimgs):
+                errs.append(f"{where}: 附圖檔名重複")
         if bank == "共筆" and cm and stem:
             r = copy_ratio("".join(stem), cm.group(1))
             if r >= COPY_RATIO:
@@ -138,7 +177,7 @@ def parse_file(path):
                 errs.append(f"{where}: 單選答案應只有一個字母")
             if t == "多選" and len(ans) < 1:
                 errs.append(f"{where}: 多選缺答案")
-        qs.append({
+        q = {
             "id": qid, "bank": bank, "type": t, "subject": meta.get("科目", ""),
             "lecture": meta.get("堂次", ""), "code": cm.group(0) if cm else "",
             "origin": meta.get("出處", ""), "repeat": int(meta.get("重複", "0") or 0)
@@ -146,8 +185,11 @@ def parse_file(path):
             "direction": meta.get("方向", ""), "answer": ans,
             "stem": "\n".join(stem), "options": opts,
             "explain": "\n".join(expl), "source": src,
-        })
-    return qs, errs, warns
+        }
+        if qimgs:
+            q["imgs"] = qimgs
+        qs.append(q)
+    return qs, errs, warns, imgs
 
 
 def new_sync_code():
@@ -241,10 +283,11 @@ def main():
     check_only = "--check" in args
     files = [pathlib.Path(a).resolve() for a in args if not a.startswith("--")]
     if not files:
-        files = sorted(BANK.rglob("*.md"))
-    allq, allerr, seen = [], [], {}
+        files = sorted(f for f in BANK.rglob("*.md") if "圖" not in f.relative_to(BANK).parts)
+    allq, allerr, seen, rad_imgs = [], [], {}, {}
     for f in files:
-        qs, errs, warns = parse_file(f)
+        qs, errs, warns, file_imgs = parse_file(f)
+        rad_imgs.update(file_imgs)
         for q in qs:
             if q["id"] in seen:
                 errs.append(f"{f.name} {q['id']}: ID 與 {seen[q['id']]} 重複")
@@ -266,7 +309,9 @@ def main():
             allerr += aerr
         else:
             print(f"[WARN] 找不到 {ANKI}，這次不含 Anki 字卡")
-        if OPH.exists():
+        if "眼科" in RETIRED:
+            print("[SKIP] 眼科考古已下架（RETIRED）")
+        elif OPH.exists():
             import oph
             oerr = []
             oq = oph.parse(OPH, OPH_DIR / "images", oerr)
@@ -300,13 +345,36 @@ def main():
             allerr += ierr
         else:
             print(f"[WARN] 找不到 {IM_EXPORT}，這次不含內科")
+        ane_imgs = {}
+        if ANE_Q.exists() and ANE_A.exists():
+            import ane
+            aerr, awarn = [], []
+            aq, ane_imgs, skipped = ane.parse(ANE_Q, ANE_A, aerr, awarn)
+            for q in aq:
+                if q["id"] in seen:
+                    aerr.append(f"{q['id']}: ID 重複")
+                seen[q["id"]] = "麻醉"
+            kinds = {t: sum(q["type"] == t for q in aq) for t in ("單選", "多選", "字卡")}
+            print(f"[{'ERROR' if aerr else ('WARN' if awarn else 'OK')}] 麻醉考古：{len(aq)} 題 {kinds}，"
+                  f"{len({q['code'] for q in aq})} 份卷／老師段落，圖片 {len(ane_imgs)} 張；略過原卷缺題 {skipped} 題")
+            for e in aerr + awarn:
+                print("    -", e)
+            allq += aq
+            allerr += aerr
+            im_imgs = {**im_imgs, **ane_imgs}
+        else:
+            print(f"[WARN] 找不到 {ANE_Q} 或 {ANE_A}，這次不含麻醉考古")
+        n0 = len(allq)
+        allq = [q for q in allq if q["subject"] not in RETIRED and not (q["subject"] == "Anki" and q["origin"] in RETIRED)]
+        print(f"[SKIP] 已下架科目 {sorted(RETIRED)}：拿掉 {n0 - len(allq)} 題／張")
     if allerr:
         sys.exit(f"共 {len(allerr)} 個 ERROR")
     if not check_only:
         OUT.parent.mkdir(exist_ok=True)
         sec = load_secrets()
-        size = encrypt_images(im_imgs, derive_key(sec))
-        print(f"加密圖片 {len(im_imgs)} 張 → {IMG_OUT.relative_to(ROOT)}（{size / 1e6:.1f} MB）")
+        all_imgs = {**im_imgs, **rad_imgs}
+        size = encrypt_images(all_imgs, derive_key(sec))
+        print(f"加密圖片 {len(all_imgs)} 張 → {IMG_OUT.relative_to(ROOT)}（{size / 1e6:.1f} MB；放射 {len(rad_imgs)} 張）")
         enc = encrypt({"questions": allq, "syncToken": sec["syncToken"], "syncCode": sec["syncCode"]}, sec)
         OUT.write_text("window.ENC = " + json.dumps(enc) + ";\n", encoding="utf-8")
         old = ROOT / "data" / "questions.js"   # 舊版明文輸出，避免誤傳上 GitHub
