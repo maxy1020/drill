@@ -31,6 +31,32 @@ RETIRED = {"生死學", "眼科"}
 
 TYPES = {"單選", "多選", "是非"}
 SUBJECTS = {"生死學", "放射線學上"}
+ANE_UNITS = {   # 麻醉學 115 學年課表的 15 堂；每題屬於哪一堂在 題庫/麻醉堂次.tsv
+    "L01": "麻醉學導論（林至芃）", "L02": "麻醉前評估與麻醉計畫（葉惠敏）", "L03": "呼吸道處理（詹光政）",
+    "L04": "監測麻醉深度與神經肌肉阻斷（王憶嘉）", "L05": "麻醉藥物簡介（林佩玲）", "L06": "麻醉解剖與區域麻醉（王曼玲）",
+    "L07": "侵入性血行動力學監測（黃啟祥）", "L08": "麻醉後照護與常見併發症（莊岳勳）", "L09": "休克的臨床處理原則（林文瑛）",
+    "L10": "手術室外之鎮靜／麻醉（洪明輝）", "L11": "麻醉及止痛對呼吸生理的影響（韓吟宜）", "L12": "產科麻醉導論（吳峻宇）",
+    "L13": "術後加速康復療程 ERAS（賴芝潤）", "L14": "疼痛醫學導論（周韋翰）", "L15": "外科重症照護（趙安怡）",
+    "L99": "其他（15 堂都沒教）",
+}
+
+
+def add_ane_units(qs, errs):
+    path = ROOT / "題庫" / "麻醉堂次.tsv"
+    rows = [l.split("\t") for l in path.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+    unit = {r[0]: r[1] for r in rows}
+    if len(unit) != len(rows):
+        errs.append("麻醉堂次.tsv：題號重複")
+    for q in qs:
+        u = unit.pop(q["id"], None)
+        if u not in ANE_UNITS:
+            errs.append(f"{q['id']}：麻醉堂次.tsv 沒有這題或代碼不對（{u}）")
+            continue
+        q["unit"], q["unitName"] = u, f"{u} {ANE_UNITS[u]}"
+    for i in unit:
+        errs.append(f"麻醉堂次.tsv：{i} 不在考古題裡")
+
+
 REQUIRED = ["題型", "科目", "堂次", "出處", "重複", "答案"]
 CODE_RE = re.compile(r"^(SD|RAD|ANE)(\d\d)\b")
 OPT_RE = re.compile(r"^\(([A-F])\)\s*(.+)$")
@@ -350,6 +376,7 @@ def main():
             import ane
             aerr, awarn = [], []
             aq, ane_imgs, skipped = ane.parse(ANE_Q, ANE_A, aerr, awarn)
+            add_ane_units(aq, aerr)
             for q in aq:
                 if q["id"] in seen:
                     aerr.append(f"{q['id']}: ID 重複")

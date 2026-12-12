@@ -27,7 +27,12 @@ window.startDrill = (ALL, cfg) => {
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const isAnki = () => prefs.subject === "Anki";
   const oneBank = () => isAnki() || ["眼科", "內科", "麻醉"].includes(prefs.subject);   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
-  const poolKey = () => (oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
+  // 麻醉考古可以「依堂次」或「依考卷」分；兩種各記各的選取範圍，作答紀錄跟著題號所以共用
+  const byUnit = () => prefs.subject === "麻醉" && prefs.aneBy !== "考卷";
+  const codeOf = (q) => (byUnit() ? q.unit : q.code);
+  const nameOf = (q) => (byUnit() ? q.unitName : q.lecture);
+  const groupOf = (q) => (byUnit() ? "" : q.origin);
+  const poolKey = () => (byUnit() ? "麻醉|堂次" : oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
   const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)));
   // Anki 字卡內容是 HTML（<b>、<br>、<small>）：先全部跳脫，再只放回這幾個標籤
   const unent = (s) => s.replace(/&(lt|gt|amp|quot);/g, (m, k) => ({ lt: "<", gt: ">", amp: "&", quot: '"' }[k]));
@@ -37,8 +42,8 @@ window.startDrill = (ALL, cfg) => {
   function lectureList() {
     const m = new Map();
     for (const q of pool()) {
-      const e = m.get(q.code) || { code: q.code, name: q.lecture, group: q.origin, n: 0 };
-      e.n++; m.set(q.code, e);
+      const c = codeOf(q), e = m.get(c) || { code: c, name: nameOf(q), group: groupOf(q), n: 0 };
+      e.n++; m.set(c, e);
     }
     const g = (l) => (isAnki() ? SUBJ_ORDER.indexOf(l.group) : 0);
     return [...m.values()].sort((a, b) => g(a) - g(b) || a.code.localeCompare(b.code));
@@ -65,7 +70,7 @@ window.startDrill = (ALL, cfg) => {
     box.innerHTML = "";
     let group = "";
     for (const l of lectureList()) {
-      if (oneBank() && l.group !== group) {
+      if (oneBank() && l.group && l.group !== group) {
         group = l.group;
         const h = document.createElement("span");
         h.className = "chip-group"; h.textContent = group.replace("線學上", "線學");
@@ -84,7 +89,7 @@ window.startDrill = (ALL, cfg) => {
     }
     const sa = $("#subjActions");
     sa.innerHTML = "";
-    if (oneBank()) {
+    if (oneBank() && !byUnit()) {
       for (const subj of [...new Set(lectureList().map((l) => l.group))]) {
         const b = document.createElement("button");
         b.className = "link"; b.textContent = "只選" + (/^\d/.test(subj) ? " " : "") + subj.replace("線學上", "線學");
@@ -100,7 +105,7 @@ window.startDrill = (ALL, cfg) => {
 
   function renderStats() {
     const codes = new Set(selected());
-    const qs = pool().filter((q) => codes.has(q.code));
+    const qs = pool().filter((q) => codes.has(codeOf(q)));
     let done = 0, right = 0, wrong = 0;
     for (const q of qs) {
       const r = store.rec[q.id];
@@ -123,7 +128,9 @@ window.startDrill = (ALL, cfg) => {
   function refreshAll() {
     document.body.dataset.subject = prefs.subject;
     $("#bankSeg").hidden = oneBank();
-    $("#chipLegend").textContent = ["眼科", "內科", "麻醉"].includes(prefs.subject) ? "考卷（可複選，全選就全部混在一起）" : "堂次";
+    $("#aneSeg").hidden = prefs.subject !== "麻醉";
+    syncSeg("aneSeg", byUnit() ? "堂次" : "考卷");
+    $("#chipLegend").textContent = ["眼科", "內科", "麻醉"].includes(prefs.subject) && !byUnit() ? "考卷（可複選，全選就全部混在一起）" : "堂次";
     $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);
@@ -138,11 +145,12 @@ window.startDrill = (ALL, cfg) => {
 
   function start() {
     const codes = new Set(selected());
-    let qs = pool().filter((q) => codes.has(q.code));
+    let qs = pool().filter((q) => codes.has(codeOf(q)));
     const m = prefs.mode;
     if (m === "wrong") qs = qs.filter((q) => store.rec[q.id] && !store.rec[q.id].last);
     if (m === "star") qs = qs.filter((q) => starred(q.id));
     if (m === "fresh") qs = qs.filter((q) => !store.rec[q.id]);
+    if (m === "order" && byUnit()) qs.sort((a, b) => a.unit.localeCompare(b.unit));   // 同一堂內維持考卷順序
     deck = m === "order" ? qs : shuffle(qs.slice());
     idx = 0; sess = []; flips = []; render();
     if (window.matchMedia("(max-width: 860px)").matches) $("#filters").open = false;
@@ -188,7 +196,7 @@ window.startDrill = (ALL, cfg) => {
     $("#progress").textContent = `第 ${idx + 1} / ${deck.length} ${q.type === "字卡" ? "張" : "題"}`;
     if (q.type === "字卡") return renderCard(q, done);
     const typeLabel = q.type === "多選" ? "多選（可選多個）" : q.type;
-    let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin)}</span><span>${typeLabel}</span></div>
+    let html = `<div class="meta"><span class="lec">${esc(nameOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin)}</span><span>${typeLabel}</span></div>
       <p class="stem">${rich(q.stem)}</p>`;
     if (q.img && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(q.img)) html += `<img class="qimg" src="${q.img}" alt="題目附圖">`;
     html += imgTags(q.imgs);
@@ -210,7 +218,7 @@ window.startDrill = (ALL, cfg) => {
   // ---- Anki 字卡：看正面 → 翻面 → 自評記得／不記得 ----
   function renderCard(q, done) {
     const rec = store.rec[q.id];
-    let html = `<div class="meta"><span class="lec">${esc(q.lecture)}</span><span>${esc(q.origin.replace("線學上", "線學"))}</span>
+    let html = `<div class="meta"><span class="lec">${esc(nameOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin.replace("線學上", "線學"))}</span>
       <span>${isAnki() ? "字卡" : "問答（翻面看答案）"}</span>${q.subject === "Anki" ? `<span class="ai-badge">A社生成</span>` : ""}</div>
       <p class="stem">${safe(q.stem)}</p>${imgTags(q.imgs)}`;
     if (!flips[idx] && !done) {
@@ -341,6 +349,7 @@ window.startDrill = (ALL, cfg) => {
   // ---- 綁定 ----
   bindSeg("subjectSeg", "subject");
   bindSeg("bankSeg", "bank");
+  bindSeg("aneSeg", "aneBy");
   document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { prefs.mode = r.value; save(); }));
   $("#startBtn").addEventListener("click", start);
   $("#allLectures").addEventListener("click", () => { prefs.lectures[poolKey()] = lectureList().map((l) => l.code); save(); renderChips(); renderStats(); });

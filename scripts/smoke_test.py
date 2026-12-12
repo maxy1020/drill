@@ -111,6 +111,23 @@ with sync_playwright() as p:
     # 麻醉考古：B10–B03 八份卷＋18 段各老師舊題，可全部混在一起
     pg.click('#subjectSeg button[data-v="麻醉"]')
     nM = pg.evaluate('QUESTIONS.filter(q=>q.subject==="麻醉").length')
+    # 依堂次（預設）：15 堂＋其他，題數加總等於全部
+    units = pg.eval_on_selector_all("#lectureChips .chip", "bs => bs.map(b => [b.title, +b.querySelector('small').textContent])")
+    check(pg.is_visible("#aneSeg") and len(units) == 16 and sum(n for _, n in units) == nM and pg.locator(".chip-group").count() == 0
+          and pg.text_content("#chipLegend") == "堂次", f"麻醉依堂次：15 堂＋其他，共 {nM} 題")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="L03 "]'); pg.check('input[value="order"]'); pg.click("#startBtn")
+    check(f"/ {dict(units)['L03 呼吸道處理（詹光政）']} " in pg.text_content("#progress") and "L03 呼吸道處理" in pg.text_content(".lec")
+          and "B10 卷" in pg.text_content("#card .meta"), "麻醉依堂次：只選 L03，題目標出堂次與考卷")
+    pg.click("#allLectures"); pg.click("#startBtn")
+    check("L01" in pg.text_content(".lec"), "麻醉依堂次：「依堂次順序」從 L01 開始")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="L03 "]')
+    pg.click('#aneSeg button[data-v="考卷"]')
+    check(pg.locator('#lectureChips .chip[aria-pressed="true"]').count() == 26, "麻醉：切到依考卷，選取範圍各記各的")
+    pg.reload(); pg.wait_for_selector("body:not(.locked)", timeout=15000)
+    check(pg.get_attribute('#aneSeg button[data-v="考卷"]', "aria-checked") == "true", "麻醉：重新整理後記得分類方式")
+    pg.click('#aneSeg button[data-v="堂次"]')
+    check(pg.locator('#lectureChips .chip[aria-pressed="true"]').count() == 1, "麻醉：切回依堂次，仍是剛才選的 L03")
+    pg.click("#allLectures"); pg.click('#aneSeg button[data-v="考卷"]')
     check(not pg.is_visible("#bankSeg") and pg.query_selector(".ai-note:not([hidden])") is None and "考卷" in pg.text_content("#chipLegend"),
           "麻醉：隱藏題庫切換、沒有 A社說明")
     check(pg.locator(".chip-group").all_text_contents() == ["歷屆考卷", "各老師舊題"] and pg.locator("#lectureChips .chip").count() == 26,
@@ -162,7 +179,7 @@ with sync_playwright() as p:
     pg.click("#allLectures")
     pg.check('input[value="random"]')
     pg.click('#subjectSeg button[data-v="放射線學上"]')
-    check(pg.is_visible("#bankSeg"), "切回放射線學後題庫切換回來")
+    check(pg.is_visible("#bankSeg") and not pg.is_visible("#aneSeg"), "切回放射線學後題庫切換回來")
     # 放射考古：原卷截圖加密後在瀏覽器解密（RADK3-001 = B10 單選 5，兩張圖）
     pg.click('#bankSeg button[data-v="考古"]')
     pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="RAD09 "]'); pg.check('input[value="order"]'); pg.click("#startBtn")
