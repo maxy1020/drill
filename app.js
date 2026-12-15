@@ -27,13 +27,16 @@ window.startDrill = (ALL, cfg) => {
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const isAnki = () => prefs.subject === "Anki";
   const oneBank = () => isAnki() || ["眼科", "內科", "麻醉"].includes(prefs.subject);   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
-  // 麻醉考古可以「依堂次」或「依考卷」分；兩種各記各的選取範圍，作答紀錄跟著題號所以共用
-  const byUnit = () => prefs.subject === "麻醉" && prefs.aneBy !== "考卷";
+  // 麻醉考古可以「依堂次」「依考卷」或只看「舊考古」（各老師舊題，不含 B 屆考卷）分；各記各的選取範圍，作答紀錄跟著題號所以共用
+  // 放射的舊考古是另一個題庫（bank「舊考古」），用上方的題庫切換
+  const aneOld = () => prefs.subject === "麻醉" && prefs.aneBy === "舊考古";
+  const byUnit = () => prefs.subject === "麻醉" && prefs.aneBy !== "考卷" && !aneOld();
   const codeOf = (q) => (byUnit() ? q.unit : q.code);
   const nameOf = (q) => (byUnit() ? q.unitName : q.lecture);
-  const groupOf = (q) => (byUnit() ? "" : q.origin);
-  const poolKey = () => (byUnit() ? "麻醉|堂次" : oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
-  const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)));
+  const groupOf = (q) => (byUnit() || aneOld() ? "" : q.origin);
+  const poolKey = () => (byUnit() ? "麻醉|堂次" : aneOld() ? "麻醉|舊考古" : oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
+  const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)
+    && (!aneOld() || q.origin === "各老師舊題")));
   // Anki 字卡內容是 HTML（<b>、<br>、<small>）：先全部跳脫，再只放回這幾個標籤
   const unent = (s) => s.replace(/&(lt|gt|amp|quot);/g, (m, k) => ({ lt: "<", gt: ">", amp: "&", quot: '"' }[k]));
   const safe = (s) => esc(unent(s)).replace(/&lt;(\/?)(b|strong|i|em|u|br|small|sub|sup)\s*\/?&gt;/gi, "<$1$2>");
@@ -89,7 +92,7 @@ window.startDrill = (ALL, cfg) => {
     }
     const sa = $("#subjActions");
     sa.innerHTML = "";
-    if (oneBank() && !byUnit()) {
+    if (oneBank() && !byUnit() && !aneOld()) {
       for (const subj of [...new Set(lectureList().map((l) => l.group))]) {
         const b = document.createElement("button");
         b.className = "link"; b.textContent = "只選" + (/^\d/.test(subj) ? " " : "") + subj.replace("線學上", "線學");
@@ -129,8 +132,9 @@ window.startDrill = (ALL, cfg) => {
     document.body.dataset.subject = prefs.subject;
     $("#bankSeg").hidden = oneBank();
     $("#aneSeg").hidden = prefs.subject !== "麻醉";
-    syncSeg("aneSeg", byUnit() ? "堂次" : "考卷");
-    $("#chipLegend").textContent = ["眼科", "內科", "麻醉"].includes(prefs.subject) && !byUnit() ? "考卷（可複選，全選就全部混在一起）" : "堂次";
+    syncSeg("aneSeg", byUnit() ? "堂次" : aneOld() ? "舊考古" : "考卷");
+    $("#chipLegend").textContent = aneOld() || (!oneBank() && prefs.bank === "舊考古") ? "各老師舊題（不含 B 屆考卷，依老師／主題分）"
+      : ["眼科", "內科", "麻醉"].includes(prefs.subject) && !byUnit() ? "考卷（可複選，全選就全部混在一起）" : "堂次";
     $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);

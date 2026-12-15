@@ -7,14 +7,24 @@ PDF 的題號「1.」與選項字母「(A)」是小圖片，不在文字層，�
 題號：B10–B03 每卷依小節（單選／多選／問答）各自編號，B07、B06 整卷連號；各老師舊題每位老師從 1 編。
 缺題（題幹只有「缺」）略過；選項一半以上是「缺」或沒有答案 → 翻面問答（字卡）；問答題 → 字卡。
 圖片：題目附圖、詳解附圖都裁成 PNG（回傳 {名稱: 路徑}），由 build.py 逐張加密。
+
+放射線學的 B11 共筆考古是同一種版面：parse(..., cfg=RAD) 只收最後的「各老師舊題」（B 卷已經手工收在 題庫/考古/）。
 """
 import re, tempfile, pathlib, unicodedata
 
 PAPERS = ["B10", "B09", "B08", "B07", "B06", "B05", "B04", "B03"]
 CONTINUOUS = {"B07", "B06"}          # 詳解整卷連號（題目卷分小節，但題號接續）
-SEC_WORDS = [("問答", "問答"), ("簡答", "問答"), ("多選", "多選"), ("複選", "多選"), ("單選", "單選"), ("是非", "是非")]
+SEC_WORDS = [("問答", "問答"), ("簡答", "問答"), ("多選", "多選"), ("複選", "多選"), ("單選", "單選"), ("是非", "是非"),
+             ("選擇", "單選")]   # 放射原卷老師舊題的小節叫「選擇題」
 MISSING = {"缺", "（缺）", "(缺)", "（缺)", "(缺）"}
 DPI = 150
+# 每科的設定：科目、題號／圖檔前綴；teacher_only → 只收各老師舊題（題庫另放 bank「舊考古」）
+ANE = {"subject": "麻醉", "id": "ANE", "img": "ane", "teacher_only": False, "bank": "考古"}
+RAD = {"subject": "放射線學上", "id": "RADO", "img": "rado", "teacher_only": True, "bank": "舊考古",
+       "names": ("王郁棻",)}   # 放射原卷「王郁棻 / CNS Infection & Inflammation」標題沒寫「老師」
+NAMES = ()
+IMG = "ane"
+PRETTY = {}   # (老師, 去空白的標題) → 原本有空白的標題（英文標題顯示用）
 
 
 def nfkc(s):
@@ -46,8 +56,12 @@ def sec_of(t):
 
 
 def teacher_title(t):
-    m = re.fullmatch(r"(\S+老師)\s*/\s*(.+)", t.strip())
-    return (m.group(1), re.sub(r"\s+", "", m.group(2))) if m else None
+    m = re.fullmatch(r"(\S+老師|" + "|".join(NAMES or ("老師",)) + r")\s*/\s*(.+)", t.strip())
+    if not m:
+        return None
+    key = (m.group(1), re.sub(r"\s+", "", m.group(2)))
+    PRETTY.setdefault(key, re.sub(r"\s+", " ", m.group(2)).strip())
+    return key
 
 
 def crop(page, rect, path):
@@ -93,7 +107,7 @@ def parse_questions(doc, tmp, imgs):
             if kind == "F":
                 if cur is None:
                     continue
-                name = f"ane-q-p{pi + 1}-{int(obj.y0)}"
+                name = f"{IMG}-q-p{pi + 1}-{int(obj.y0)}"
                 path = pathlib.Path(tmp) / f"{name}.png"
                 if crop(page, obj, str(path)):
                     imgs[name] = path
@@ -274,7 +288,7 @@ def parse_answers(doc, tmp, imgs):
             target = band_row.get(band_of((r.y0 + r.y1) / 2)) or (row if not band_row else None)
             if target is None:
                 continue
-            name = f"ane-e-p{pi + 1}-{int(r.y0)}"
+            name = f"{IMG}-e-p{pi + 1}-{int(r.y0)}"
             path = pathlib.Path(tmp) / f"{name}.png"
             if crop(page, fitz.Rect(max(r.x0, 145), r.y0, r.x1, r.y1), str(path)):
                 imgs[name] = path
@@ -338,9 +352,12 @@ def join_expl(parts):
 
 
 # ---------------------------------------------------------------- 合併
-def parse(q_pdf, a_pdf, errs, warns):
+def parse(q_pdf, a_pdf, errs, warns, cfg=ANE):
     import fitz
-    tmp = tempfile.mkdtemp(prefix="ane-img-")
+    global NAMES, IMG
+    NAMES, IMG = cfg.get("names", ()), cfg["img"]
+    S = cfg["subject"]
+    tmp = tempfile.mkdtemp(prefix=f"{IMG}-img-")
     imgs = {}
     qd, ad = fitz.open(q_pdf), fitz.open(a_pdf)
     raw = parse_questions(qd, tmp, imgs)
@@ -350,19 +367,19 @@ def parse(q_pdf, a_pdf, errs, warns):
     for q in raw:
         if q["paper"] == "T" and (not t_titles_q or t_titles_q[-1] != q["teacher"]):
             t_titles_q.append(q["teacher"])
-    t_keys_a = [k for k in dict.fromkeys(p for p, s in rows) if k.startswith("T:")]
+    t_keys_a = [k for k in dict.fromkeys(p for p, s in rows) if k and k.startswith("T:")]
     if len(t_titles_q) != len(t_keys_a):
-        errs.append(f"麻醉：老師舊題段數 題目 {len(t_titles_q)} ≠ 詳解 {len(t_keys_a)}")
+        errs.append(f"{S}：老師舊題段數 題目 {len(t_titles_q)} ≠ 詳解 {len(t_keys_a)}")
     tmap = dict(zip(t_titles_q, t_keys_a))
     for tq, ta in tmap.items():
         if re.sub(r"[/／\s]", "", tq[1]) != re.sub(r"[/／\s]|（.*", "", ta.split("/", 1)[1]) and tq[0] not in ta:
-            warns.append(f"麻醉：老師段落對應可疑 {tq} ↔ {ta}")
+            warns.append(f"{S}：老師段落對應可疑 {tq} ↔ {ta}")
 
     qs, skipped, counters, gpos = [], 0, {}, {}
     for q in raw:
         akey = tmap.get(q["teacher"]) if q["paper"] == "T" else q["paper"]
         if akey is None:
-            errs.append(f"麻醉 p{q['page']}: 找不到對應的詳解段落")
+            errs.append(f"{S} p{q['page']}: 找不到對應的詳解段落")
             continue
         ck = (akey, q["sec"])
         counters[ck] = counters.get(ck, 0) + 1
@@ -383,17 +400,20 @@ def parse(q_pdf, a_pdf, errs, warns):
         if q["stem"].strip() in MISSING or re.fullmatch(r"[（(]?缺[）)]?", q["stem"].strip()):
             skipped += 1
             continue
+        if cfg["teacher_only"] and q["paper"] != "T":
+            continue
         if q["paper"] == "T":
             code = "T%02d" % (t_titles_q.index(q["teacher"]) + 1)
-            label = f"{code} {q['teacher'][1]}（{q['teacher'][0].replace('老師', '')}）"
+            title = q["teacher"][1] if S == "麻醉" else PRETTY.get(q["teacher"], q["teacher"][1])
+            label = f"{code} {title}（{q['teacher'][0].replace('老師', '')}）"
             origin = "各老師舊題"
-            where = f"麻醉考古・{q['teacher'][0]}／{q['teacher'][1]} 第 {num} 題"
+            where = f"{S.replace('線學上', '')}考古・{q['teacher'][0]}／{title} 第 {num} 題"
         else:
             code = q["paper"]
             label = f"{code} 卷"
             origin = "歷屆考卷"
             where = f"麻醉考古 {q['paper']}・{q['sec']}第 {num} 題" + (f"（{q['teacher'][0]}）" if q["teacher"] else "")
-        qid = f"ANE-{code}-{ {'單選': 'S', '多選': 'M', '問答': 'Q', '是非': 'T'}.get(q['sec'], 'S')}{local:02d}"
+        qid = f"{cfg['id']}-{code}-{ {'單選': 'S', '多選': 'M', '問答': 'Q', '是非': 'T'}.get(q['sec'], 'S')}{local:02d}"
         ans = row["ans"] if row else ""
         if g and ans and g != ans and not (g in ("缺", "X") and ans in ("", "沒有答案", "缺")):
             warns.append(f"{qid}（p{q['page']}）：詳解表答案 {ans} ≠ 簡答表 {g}")
@@ -412,7 +432,9 @@ def parse(q_pdf, a_pdf, errs, warns):
         lost = sum(o == "（原卷缺）" for o in opts)
         letters = re.findall(r"[A-F]", ans) if ans not in ("缺", "沒有答案", "無") else []
         note, accept, qtype = "", None, None
-        if q["sec"] == "問答" or not opts:
+        if q["sec"] == "是非" and not opts and ans in ("O", "X"):
+            qtype = "是非"
+        elif q["sec"] == "問答" or not opts:
             qtype = "字卡"
         elif not letters or any(k not in keys for k in letters) or lost * 2 >= len(opts) or ans in ("X",):
             qtype = "字卡"
@@ -430,7 +452,7 @@ def parse(q_pdf, a_pdf, errs, warns):
         else:
             errs.append(f"{qid}: 看不懂的答案 {ans!r}")
             continue
-        base = {"id": qid, "bank": "考古", "subject": "麻醉", "lecture": label, "code": code, "origin": origin,
+        base = {"id": qid, "bank": cfg["bank"], "subject": S, "lecture": label, "code": code, "origin": origin,
                 "repeat": 0, "direction": "", "imgs": q["figs"], "eimgs": eimgs}
         if qtype == "字卡":
             esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -448,5 +470,5 @@ def parse(q_pdf, a_pdf, errs, warns):
     # 簡答表題數和題目卷題數對不上 → 題目切錯了
     for akey, gl in grids.items():
         if gl and gpos.get(akey, 0) < len(gl):      # 題目比簡答表少 → 有題目沒切到（多的通常是缺題或問答題，不在簡答表）
-            warns.append(f"麻醉 {akey}：題目卷非問答題 {gpos.get(akey, 0)} 題，簡答表 {len(gl)} 格")
+            warns.append(f"{S} {akey}：題目卷非問答題 {gpos.get(akey, 0)} 題，簡答表 {len(gl)} 格")
     return qs, imgs, skipped

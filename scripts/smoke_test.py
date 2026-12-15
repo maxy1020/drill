@@ -153,6 +153,18 @@ with sync_playwright() as p:
     check("airway" in pg.text_content(".stem") and "Mallampati" in pg.text_content(".opts"), "麻醉：老師舊題第 5 題的口腔附圖解密顯示")
     pg.keyboard.press("1")
     check(pg.text_content(".verdict") == "答對", "麻醉：Mallampati 附圖題答案 A（依詳解）")
+    # 麻醉舊考古：只有 18 段各老師舊題，不含 B 屆考卷
+    pg.click('#aneSeg button[data-v="舊考古"]')
+    nT = pg.evaluate('QUESTIONS.filter(q=>q.subject==="麻醉"&&q.origin==="各老師舊題").length')
+    titles = pg.eval_on_selector_all("#lectureChips .chip", "bs => bs.map(b => b.title)")
+    check(len(titles) == 18 and all(t.startswith("T") for t in titles) and pg.locator(".chip-group").count() == 0
+          and "各老師舊題" in pg.text_content("#chipLegend") and pg.locator("#subjActions button").count() == 0,
+          "麻醉舊考古：18 段老師舊題，沒有 B 屆考卷")
+    pg.click("#allLectures"); pg.click("#startBtn")
+    check(f"/ {nT} " in pg.text_content("#progress") and "各老師舊題" in pg.text_content("#card .meta"), f"麻醉舊考古：全選 {nT} 題")
+    pg.reload(); pg.wait_for_selector("body:not(.locked)", timeout=15000)
+    check(pg.get_attribute('#aneSeg button[data-v="舊考古"]', "aria-checked") == "true", "麻醉：重新整理後記得「舊考古」")
+    pg.click('#aneSeg button[data-v="考卷"]')
     pg.click("#allLectures")
     # 內科考古：21 份卷、圖片加密後在瀏覽器解密
     pg.click('#subjectSeg button[data-v="內科"]')
@@ -186,6 +198,21 @@ with sync_playwright() as p:
     pg.wait_for_function("[...document.querySelectorAll('.qimg')].length === 2 && [...document.querySelectorAll('.qimg')].every(i => i.naturalWidth > 100)", timeout=15000)
     check("progressive lower extremity" in pg.text_content(".stem") and "原題附圖" not in pg.text_content(".stem"),
           "放射：B10 單選 5 的兩張原卷截圖解密顯示，替代文字已拿掉")
+    # 放射舊考古：14 段各老師舊題（題庫切換的第三個選項）
+    pg.click('#bankSeg button[data-v="舊考古"]')
+    nO = pg.evaluate('QUESTIONS.filter(q=>q.subject==="放射線學上"&&q.bank==="舊考古").length')
+    titles = pg.eval_on_selector_all("#lectureChips .chip", "bs => bs.map(b => b.title)")
+    check(nO == 108 and len(titles) == 14 and all(t.startswith("T") for t in titles) and "各老師舊題" in pg.text_content("#chipLegend"),
+          f"放射舊考古：14 段共 {nO} 題")
+    pg.click("#allLectures"); pg.click("#startBtn")
+    check(f"/ {nO} " in pg.text_content("#progress") and "PA view" in pg.text_content(".stem"), "放射舊考古：依順序從張允中第 1 題開始")
+    pg.keyboard.press("4")
+    check(pg.text_content(".verdict") == "答對" and "張允中老師" in pg.text_content(".src"), "放射舊考古：第 1 題答案 D，來源標出老師")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="T11 "]'); pg.click("#startBtn")
+    pg.keyboard.press("x")
+    check("Subdural hematoma" in pg.text_content(".stem") and pg.text_content(".verdict") == "答對", "放射舊考古：是非題答 X 判對")
+    pg.click("#allLectures")
+    pg.click('#bankSeg button[data-v="考古"]')
     pg.click("#allLectures"); pg.check('input[value="random"]')
     # 找一個有題的題庫做作答流程
     pools = pg.evaluate('[...new Set(QUESTIONS.map(q=>q.subject+"|"+q.bank))]')

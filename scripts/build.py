@@ -24,6 +24,8 @@ OPH = OPH_DIR / "眼科考古題與詳解整理.md"
 IM_EXPORT = ROOT.parent.parent / "內科" / "_export"            # 內科核心考古：Codex 前處理的輸出
 ANE_DIR = ROOT.parent / "麻醉學"                                # 麻醉考古：B11 共筆的題目／詳解 PDF，由 ane.py 直接解析
 ANE_Q, ANE_A = ANE_DIR / "B11麻醉考古題目.pdf", ANE_DIR / "B11麻醉考古詳解.pdf"
+RAD_DIR = ROOT.parent / "放射線學（上）"                         # 放射「舊考古」（各老師舊題）：同一種 B11 共筆 PDF，也由 ane.py 解析
+RAD_Q, RAD_A = RAD_DIR / "B11放射考古題目.pdf", RAD_DIR / "B11放射考古詳解.pdf"
 IMG_OUT = ROOT / "data" / "img"                                 # 加密後的題目附圖（每張一個 .bin）
 RAD_IMG_DIR = BANK / "圖" / "RAD"                                 # 放射考古原卷截圖（原始檔不進 repo）
 # 已考完、不再放上網站的科目（題庫原始檔與解析程式都保留，從這裡拿掉就會恢復）。Anki 字卡依牌組科目一起拿掉。
@@ -391,6 +393,24 @@ def main():
             im_imgs = {**im_imgs, **ane_imgs}
         else:
             print(f"[WARN] 找不到 {ANE_Q} 或 {ANE_A}，這次不含麻醉考古")
+        if RAD_Q.exists() and RAD_A.exists():
+            import ane
+            rerr, rwarn = [], []
+            rq, rado_imgs, skipped = ane.parse(RAD_Q, RAD_A, rerr, rwarn, cfg=ane.RAD)
+            for q in rq:
+                if q["id"] in seen:
+                    rerr.append(f"{q['id']}: ID 重複")
+                seen[q["id"]] = "放射舊考古"
+            kinds = {t: sum(q["type"] == t for q in rq) for t in ("單選", "多選", "是非", "字卡")}
+            print(f"[{'ERROR' if rerr else ('WARN' if rwarn else 'OK')}] 放射舊考古（各老師舊題）：{len(rq)} 題 {kinds}，"
+                  f"{len({q['code'] for q in rq})} 段，圖片 {len(rado_imgs)} 張；略過原卷缺題 {skipped} 題")
+            for e in rerr + rwarn:
+                print("    -", e)
+            allq += rq
+            allerr += rerr
+            im_imgs = {**im_imgs, **rado_imgs}
+        else:
+            print(f"[WARN] 找不到 {RAD_Q} 或 {RAD_A}，這次不含放射舊考古")
         n0 = len(allq)
         allq = [q for q in allq if q["subject"] not in RETIRED and not (q["subject"] == "Anki" and q["origin"] in RETIRED)]
         print(f"[SKIP] 已下架科目 {sorted(RETIRED)}：拿掉 {n0 - len(allq)} 題／張")
