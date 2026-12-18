@@ -17,8 +17,8 @@ window.startDrill = (ALL, cfg) => {
   const starred = (id) => !!(store.star[id] && store.star[id].on);
 
   const prefs = store.prefs;
-  // 科目以上方按鈕為準：已下架的科目（生死學、眼科）或沒設定過 → 麻醉考古
-  if (![...document.querySelectorAll("#subjectSeg button")].some((b) => b.dataset.v === prefs.subject)) prefs.subject = "麻醉";
+  // 科目以上方按鈕為準：已下架的科目（生死學、眼科、麻醉、放射、Anki）或沒設定過 → 急診考古
+  if (![...document.querySelectorAll("#subjectSeg button")].some((b) => b.dataset.v === prefs.subject)) prefs.subject = "急診";
   prefs.bank ||= "考古";
   if (!prefs.mode || prefs.mode === "hidden") prefs.mode = "random";   // 「先隱藏」功能已移除
   prefs.lectures ||= {};
@@ -26,13 +26,18 @@ window.startDrill = (ALL, cfg) => {
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const isAnki = () => prefs.subject === "Anki";
-  const oneBank = () => isAnki() || ["眼科", "內科", "麻醉"].includes(prefs.subject);   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
+  const oneBank = () => isAnki() || ["眼科", "內科", "麻醉", "急診"].includes(prefs.subject);   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
   // 麻醉考古可以「依堂次」「依考卷」或只看「舊考古」（各老師舊題，不含 B 屆考卷）分；各記各的選取範圍，作答紀錄跟著題號所以共用
   // 放射的舊考古是另一個題庫（bank「舊考古」），用上方的題庫切換
   const aneOld = () => prefs.subject === "麻醉" && prefs.aneBy === "舊考古";
   const byUnit = () => prefs.subject === "麻醉" && prefs.aneBy !== "考卷" && !aneOld();
   const codeOf = (q) => (byUnit() ? q.unit : q.code);
   const nameOf = (q) => (byUnit() ? q.unitName : q.lecture);
+  // 急診考古：同一題在好幾屆出現過只收一次，q.papers 記下每一屆的題號（[{code, name, num}]），選到任何一屆都會出
+  const inPapers = (q) => (q.papers ? q.papers : [{ code: codeOf(q), name: nameOf(q) }]);
+  const picked = (q, codes) => inPapers(q).some((p) => codes.has(p.code));
+  const lecOf = (q) => (q.papers ? q.papers.map((p) => `${p.code} 第 ${p.num} 題`).join("・") : nameOf(q));
+  const erRank = (c) => +c.replace(/\D/g, "") + (c.startsWith("B") ? 100 : 0);   // 新的屆在前：B11 … B02、MED99、MED98
   const groupOf = (q) => (byUnit() || aneOld() ? "" : q.origin);
   const poolKey = () => (byUnit() ? "麻醉|堂次" : aneOld() ? "麻醉|舊考古" : oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
   const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)
@@ -45,11 +50,13 @@ window.startDrill = (ALL, cfg) => {
   function lectureList() {
     const m = new Map();
     for (const q of pool()) {
-      const c = codeOf(q), e = m.get(c) || { code: c, name: nameOf(q), group: groupOf(q), n: 0 };
-      e.n++; m.set(c, e);
+      for (const p of inPapers(q)) {
+        const e = m.get(p.code) || { code: p.code, name: p.name, group: groupOf(q), n: 0 };
+        e.n++; m.set(p.code, e);
+      }
     }
     const g = (l) => (isAnki() ? SUBJ_ORDER.indexOf(l.group) : 0);
-    return [...m.values()].sort((a, b) => g(a) - g(b) || a.code.localeCompare(b.code));
+    return [...m.values()].sort((a, b) => g(a) - g(b) || (prefs.subject === "急診" ? erRank(b.code) - erRank(a.code) : a.code.localeCompare(b.code)));
   }
   function selected() {
     const all = lectureList().map((l) => l.code);
@@ -92,7 +99,7 @@ window.startDrill = (ALL, cfg) => {
     }
     const sa = $("#subjActions");
     sa.innerHTML = "";
-    if (oneBank() && !byUnit() && !aneOld()) {
+    if (oneBank() && !byUnit() && !aneOld() && prefs.subject !== "急診") {
       for (const subj of [...new Set(lectureList().map((l) => l.group))]) {
         const b = document.createElement("button");
         b.className = "link"; b.textContent = "只選" + (/^\d/.test(subj) ? " " : "") + subj.replace("線學上", "線學");
@@ -108,7 +115,7 @@ window.startDrill = (ALL, cfg) => {
 
   function renderStats() {
     const codes = new Set(selected());
-    const qs = pool().filter((q) => codes.has(codeOf(q)));
+    const qs = pool().filter((q) => picked(q, codes));
     let done = 0, right = 0, wrong = 0;
     for (const q of qs) {
       const r = store.rec[q.id];
@@ -134,7 +141,7 @@ window.startDrill = (ALL, cfg) => {
     $("#aneSeg").hidden = prefs.subject !== "麻醉";
     syncSeg("aneSeg", byUnit() ? "堂次" : aneOld() ? "舊考古" : "考卷");
     $("#chipLegend").textContent = aneOld() || (!oneBank() && prefs.bank === "舊考古") ? "各老師舊題（不含 B 屆考卷，依老師／主題分）"
-      : ["眼科", "內科", "麻醉"].includes(prefs.subject) && !byUnit() ? "考卷（可複選，全選就全部混在一起）" : "堂次";
+      : ["眼科", "內科", "麻醉", "急診"].includes(prefs.subject) && !byUnit() ? "考卷（可複選，全選就全部混在一起）" : "堂次";
     $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);
@@ -149,12 +156,17 @@ window.startDrill = (ALL, cfg) => {
 
   function start() {
     const codes = new Set(selected());
-    let qs = pool().filter((q) => codes.has(codeOf(q)));
+    let qs = pool().filter((q) => picked(q, codes));
     const m = prefs.mode;
     if (m === "wrong") qs = qs.filter((q) => store.rec[q.id] && !store.rec[q.id].last);
     if (m === "star") qs = qs.filter((q) => starred(q.id));
     if (m === "fresh") qs = qs.filter((q) => !store.rec[q.id]);
     if (m === "order" && byUnit()) qs.sort((a, b) => a.unit.localeCompare(b.unit));   // 同一堂內維持考卷順序
+    if (m === "order" && qs.some((q) => q.papers)) {   // 急診：照選到的考卷、題號順序（新的屆在前）
+      const order = lectureList().map((l) => l.code).filter((c) => codes.has(c));
+      const pos = (q) => Math.min(...q.papers.filter((p) => codes.has(p.code)).map((p) => order.indexOf(p.code) * 1000 + p.num));
+      qs.sort((a, b) => pos(a) - pos(b));
+    }
     deck = m === "order" ? qs : shuffle(qs.slice());
     idx = 0; sess = []; flips = []; render();
     if (window.matchMedia("(max-width: 860px)").matches) $("#filters").open = false;
@@ -200,7 +212,7 @@ window.startDrill = (ALL, cfg) => {
     $("#progress").textContent = `第 ${idx + 1} / ${deck.length} ${q.type === "字卡" ? "張" : "題"}`;
     if (q.type === "字卡") return renderCard(q, done);
     const typeLabel = q.type === "多選" ? "多選（可選多個）" : q.type;
-    let html = `<div class="meta"><span class="lec">${esc(nameOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin)}</span><span>${typeLabel}</span></div>
+    let html = `<div class="meta"><span class="lec">${esc(lecOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin)}</span><span>${typeLabel}</span></div>
       <p class="stem">${rich(q.stem)}</p>`;
     if (q.img && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(q.img)) html += `<img class="qimg" src="${q.img}" alt="題目附圖">`;
     html += imgTags(q.imgs);
@@ -222,7 +234,7 @@ window.startDrill = (ALL, cfg) => {
   // ---- Anki 字卡：看正面 → 翻面 → 自評記得／不記得 ----
   function renderCard(q, done) {
     const rec = store.rec[q.id];
-    let html = `<div class="meta"><span class="lec">${esc(nameOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin.replace("線學上", "線學"))}</span>
+    let html = `<div class="meta"><span class="lec">${esc(lecOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin.replace("線學上", "線學"))}</span>
       <span>${isAnki() ? "字卡" : "問答（翻面看答案）"}</span>${q.subject === "Anki" ? `<span class="ai-badge">A社生成</span>` : ""}</div>
       <p class="stem">${safe(q.stem)}</p>${imgTags(q.imgs)}`;
     if (!flips[idx] && !done) {

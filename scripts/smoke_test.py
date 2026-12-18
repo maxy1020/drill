@@ -64,107 +64,62 @@ with sync_playwright() as p:
     check(pg.evaluate("QUESTIONS.length") > 0, "正確密碼解鎖題庫")
     pg.reload(); pg.wait_for_selector("body:not(.locked)", timeout=5000)
     check(True, "重新整理後不用再輸入密碼")
-    check(pg.evaluate("document.body.dataset.subject") == "麻醉", "第一次打開預設麻醉考古")
-    check(pg.locator("#subjectSeg button").all_text_contents() == ["麻醉考古", "放射線學", "Anki 字卡", "內科考古"]
-          and pg.evaluate('!QUESTIONS.some(q=>q.subject==="生死學"||q.subject==="眼科"||q.origin==="生死學")'),
-          "生死學、眼科已下架（按鈕與題目都沒有）")
-    for subj in ["放射線學上"]:
-        for bank in ["考古", "共筆"]:
-            pg.click(f'#subjectSeg button[data-v="{subj}"]'); pg.click(f'#bankSeg button[data-v="{bank}"]')
-            n = pg.evaluate(f'QUESTIONS.filter(q=>q.subject==="{subj}"&&q.bank==="{bank}").length')
-            prog = pg.text_content("#progress")
-            if n: check(f"/ {n} 題" in prog, f"{subj}/{bank}：進度顯示 {n} 題（{prog}）")
-            else: check("沒有題目" in pg.text_content("#card"), f"{subj}/{bank}：無題時顯示空狀態")
-    # Anki 三科字卡：翻面 → 自評
-    pg.click('#subjectSeg button[data-v="Anki"]')
-    nA = pg.evaluate('QUESTIONS.filter(q=>q.bank==="字卡").length')
-    check(not pg.is_visible("#bankSeg") and "A社" in pg.text_content("#aiNote"), "Anki：隱藏題庫切換、顯示 A社生成說明")
-    check(f"/ {nA} 張" in pg.text_content("#progress") and nA == 420, f"Anki：進度顯示 {nA} 張")
-    check(pg.locator(".chip-group").all_text_contents() == ["放射線學", "麻醉學"], "Anki：堂次依兩科分組（生死學已下架）")
-    check(pg.query_selector(".reveal") is None and "A社生成" in pg.text_content(".meta"), "Anki：翻面前只看到正面、標示 A社生成")
+    check(pg.evaluate("document.body.dataset.subject") == "急診", "第一次打開預設急診考古")
+    check(pg.locator("#subjectSeg button").all_text_contents() == ["急診考古", "內科考古"]
+          and pg.evaluate('[...new Set(QUESTIONS.map(q=>q.subject))].sort().join()') == ",".join(sorted(["急診", "內科"])),
+          "麻醉、放射、Anki、生死學、眼科已下架（按鈕與題目都沒有）")
+    check(not pg.is_visible("#bankSeg") and not pg.is_visible("#aneSeg") and not pg.is_visible("#aiNote"), "急診：沒有題庫／分類切換、沒有 A社說明")
+    # 急診考古：同一題在多屆出現只收一次，選任何一屆都會出
+    nE = pg.evaluate('QUESTIONS.filter(q=>q.subject==="急診").length')
+    per = pg.evaluate('(()=>{const m={};QUESTIONS.filter(q=>q.subject==="急診").forEach(q=>q.papers.forEach(p=>m[p.code]=(m[p.code]||0)+1));return m})()')
+    chips = pg.eval_on_selector_all("#lectureChips .chip", "bs => bs.map(b => [b.textContent.split(' ')[0], +b.querySelector('small').textContent])")
+    check(dict(chips) == per and [c for c, _ in chips][:5] == ["B11", "B10", "B09", "B05", "B02"], f"急診：各屆題數正確、新的屆在前 {chips}")
+    check(f"/ {nE} " in pg.text_content("#progress"), f"急診：全選 {nE} 題，重複題不會重複出")
+    pg.check('input[value="order"]')
+    for code, n in per.items():
+        pg.click("#noLectures"); pg.click(f'#lectureChips .chip[title^="{code} "]'); pg.click("#startBtn")
+        first = pg.evaluate(f'Math.min(...QUESTIONS.filter(q=>q.papers).flatMap(q=>q.papers).filter(p=>p.code==="{code}").map(p=>p.num))')
+        check(f"/ {n} " in pg.text_content("#progress") and f"{code} 第 {first} 題" in pg.text_content(".lec"), f"急診：只選 {code} → {n} 題，從第 {first} 題開始")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="B11 "]'); pg.click("#startBtn")
+    ok = pg.evaluate('(()=>{const q=QUESTIONS.find(q=>q.papers&&q.papers.some(p=>p.code==="B11"&&p.num===1));return "ABCDEF".indexOf(q.answer)+1})()')
+    pg.keyboard.press(str(ok))
+    check(pg.text_content(".verdict") == "答對" and "B11 第 1 題" in pg.text_content(".src") and len(pg.text_content(".explain")) > 10, "急診：B11 第 1 題答對，有詳解與來源")
+    for _ in range(4):                       # 第 5 題：詳解下方有 AHA 生命之鏈圖
+        pg.keyboard.press("Enter"); pg.keyboard.press("1")
+    pg.wait_for_function('[...document.querySelectorAll("img.eimg")].length===2 && [...document.querySelectorAll("img.eimg")].every(i=>i.naturalWidth>300)', timeout=15000)
+    check("B11 第 5 題" in pg.text_content(".lec") and pg.text_content(".verdict") == "答對", "急診：B11 第 5 題詳解附圖解密後正常顯示")
+    pg.screenshot(path=f"{out}/er-explain.png", full_page=True)
+    # 問答題字卡：翻面 → 自評
+    card = pg.evaluate('(()=>{const q=QUESTIONS.find(q=>q.subject==="急診"&&q.type==="字卡");return [q.papers[0].code, q.stem.replace(/<[^>]+>/g,"").slice(0,8)]})()')
+    pg.click("#noLectures"); pg.click(f'#lectureChips .chip[title^="{card[0]} "]'); pg.click("#startBtn")
+    for _ in range(60):
+        if pg.query_selector("#flipBtn"): break
+        pg.keyboard.press("1")
+        if pg.query_selector("#submitBtn"): pg.click("#submitBtn")
+        pg.keyboard.press("Enter")
+    check(pg.is_visible("#flipBtn") and card[1] in pg.text_content(".stem") and pg.query_selector(".reveal") is None, "字卡：翻面前只看到題目")
     pg.keyboard.press(" ")
     back = pg.inner_html(".fc-back")
-    check(pg.is_visible("#okBtn") and "&lt;b" not in back and ("<b>" in back or "<br>" in back), "Anki：空白鍵翻面，答案的粗體／換行正常顯示")
-    pg.keyboard.press("2")
-    check("不記得" in pg.text_content(".verdict"), "Anki：按 2 記為不記得")
-    pg.keyboard.press("Enter"); pg.click("#flipBtn"); pg.click("#okBtn")
-    check(pg.text_content(".verdict") == "記得", "Anki：按「記得」")
-    pg.keyboard.press("Enter")                     # 下一張
-    pg.keyboard.press("Enter")                     # 翻面
-    check(pg.is_visible(".fc-back"), "Anki：Enter 翻面")
+    check(pg.is_visible("#okBtn") and "&lt;b" not in back and ("<b>" in back or "<br>" in back), "字卡：空白鍵翻面，粗體／換行正常顯示")
     check(pg.locator(".rate button").all_text_contents() == ["下一題", "記得", "不記得"]
-          and pg.evaluate("document.activeElement.id") == "cardNext", "Anki：翻面後按鈕順序 下一題／記得／不記得，焦點在下一題")
-    pg.keyboard.press("Enter")                     # 沒自評直接下一張
-    check("第 4 /" in pg.text_content("#progress") and pg.query_selector(".fc-back") is None, "Anki：翻面後再按 Enter 直接到下一張")
-    pg.keyboard.press("Enter"); pg.click("#cardNext")   # 翻面後點卡片裡的「下一題」
-    check("第 5 /" in pg.text_content("#progress"), "Anki：點卡片裡的「下一題」到下一張")
-    ak = pg.evaluate("Object.entries(JSON.parse(localStorage.getItem('drill-v1')).rec).filter(([k])=>k.startsWith('AK-')).map(([k,v])=>v.last)")
-    check(sorted(ak) == [False, False, False, True], f"Anki：自評結果寫入紀錄，沒按的當作不記得 {ak}")
-    pg.check('input[value="wrong"]'); pg.click("#startBtn")
-    check("第 1 / 3 張" in pg.text_content("#progress"), "Anki：只刷錯過的題 → 出現不記得＋沒自評的 3 張")
-    for subj, pre in [("麻醉學", "ANE"), ("放射線學", "RAD")]:
-        pg.click(f'#subjActions button:has-text("只選{subj}")')
-        on = pg.eval_on_selector_all('#lectureChips .chip[aria-pressed="true"]', "bs => bs.map(b => b.title.split(' ')[0])")
-        check(on and all(c.startswith(pre) for c in on) and len(on) == pg.evaluate(f"new Set(QUESTIONS.filter(q=>q.bank==='字卡'&&q.code.startsWith('{pre}')).map(q=>q.code)).size"),
-              f"Anki：「只選{subj}」只選到 {len(on)} 堂 {pre}")
-    pg.click("#allLectures")
-    # 麻醉考古：B10–B03 八份卷＋18 段各老師舊題，可全部混在一起
-    pg.click('#subjectSeg button[data-v="麻醉"]')
-    nM = pg.evaluate('QUESTIONS.filter(q=>q.subject==="麻醉").length')
-    # 依堂次（預設）：15 堂＋其他，題數加總等於全部
-    units = pg.eval_on_selector_all("#lectureChips .chip", "bs => bs.map(b => [b.title, +b.querySelector('small').textContent])")
-    check(pg.is_visible("#aneSeg") and len(units) == 16 and sum(n for _, n in units) == nM and pg.locator(".chip-group").count() == 0
-          and pg.text_content("#chipLegend") == "堂次", f"麻醉依堂次：15 堂＋其他，共 {nM} 題")
-    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="L03 "]'); pg.check('input[value="order"]'); pg.click("#startBtn")
-    check(f"/ {dict(units)['L03 呼吸道處理（詹光政）']} " in pg.text_content("#progress") and "L03 呼吸道處理" in pg.text_content(".lec")
-          and "B10 卷" in pg.text_content("#card .meta"), "麻醉依堂次：只選 L03，題目標出堂次與考卷")
-    pg.click("#allLectures"); pg.click("#startBtn")
-    check("L01" in pg.text_content(".lec"), "麻醉依堂次：「依堂次順序」從 L01 開始")
-    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="L03 "]')
-    pg.click('#aneSeg button[data-v="考卷"]')
-    check(pg.locator('#lectureChips .chip[aria-pressed="true"]').count() == 26, "麻醉：切到依考卷，選取範圍各記各的")
-    pg.reload(); pg.wait_for_selector("body:not(.locked)", timeout=15000)
-    check(pg.get_attribute('#aneSeg button[data-v="考卷"]', "aria-checked") == "true", "麻醉：重新整理後記得分類方式")
-    pg.click('#aneSeg button[data-v="堂次"]')
-    check(pg.locator('#lectureChips .chip[aria-pressed="true"]').count() == 1, "麻醉：切回依堂次，仍是剛才選的 L03")
-    pg.click("#allLectures"); pg.click('#aneSeg button[data-v="考卷"]')
-    check(not pg.is_visible("#bankSeg") and pg.query_selector(".ai-note:not([hidden])") is None and "考卷" in pg.text_content("#chipLegend"),
-          "麻醉：隱藏題庫切換、沒有 A社說明")
-    check(pg.locator(".chip-group").all_text_contents() == ["歷屆考卷", "各老師舊題"] and pg.locator("#lectureChips .chip").count() == 26,
-          "麻醉：8 份卷＋18 段老師舊題分兩組")
-    pg.check('input[value="order"]'); pg.click("#startBtn")
-    check(f"/ {nM} " in pg.text_content("#progress"), f"麻醉：全選時 {nM} 題混在一起")
-    pg.click('#subjActions button:has-text("只選各老師舊題")')
-    on = pg.eval_on_selector_all('#lectureChips .chip[aria-pressed="true"]', "bs => bs.map(b => b.title)")
-    check(len(on) == 18 and all(t.startswith("T") for t in on), "麻醉：「只選各老師舊題」選到 18 段")
-    pg.click("#noLectures"); pg.click('#lectureChips .chip[title="B10 卷"]'); pg.click("#startBtn")
-    check("第 1 / 40 張" in pg.text_content("#progress") and pg.is_visible("#flipBtn") and "與醫師再討論" in pg.text_content(".stem"),
-          "麻醉：B10 卷 40 題；第 1 題原卷選項缺，改成翻面字卡")
-    pg.click("#flipBtn")
-    check("答案：A" in pg.text_content(".fc-back") and "Clopidogrel" in pg.text_content(".fc-back"), "麻醉：翻面看到答案與詳解")
-    pg.click("#nextBtn")
-    check("72-year-old" in pg.text_content(".stem") and pg.locator(".opt").count() == 5, "麻醉：缺題略過，接著是 B10 第 3 題（5 個選項）")
-    pg.keyboard.press("3")
-    check(pg.text_content(".verdict") == "答對" and "B10・單選第 3 題" in pg.text_content(".src"), "麻醉：B10 第 3 題答案 C，來源標出卷別題號")
-    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="T03 "]'); pg.click("#startBtn")
-    for _ in range(4):
-        pg.keyboard.press("1"); pg.keyboard.press("Enter")
-    pg.wait_for_function("document.querySelector('.qimg') && document.querySelector('.qimg').naturalWidth > 100", timeout=15000)
-    check("airway" in pg.text_content(".stem") and "Mallampati" in pg.text_content(".opts"), "麻醉：老師舊題第 5 題的口腔附圖解密顯示")
-    pg.keyboard.press("1")
-    check(pg.text_content(".verdict") == "答對", "麻醉：Mallampati 附圖題答案 A（依詳解）")
-    # 麻醉舊考古：只有 18 段各老師舊題，不含 B 屆考卷
-    pg.click('#aneSeg button[data-v="舊考古"]')
-    nT = pg.evaluate('QUESTIONS.filter(q=>q.subject==="麻醉"&&q.origin==="各老師舊題").length')
-    titles = pg.eval_on_selector_all("#lectureChips .chip", "bs => bs.map(b => b.title)")
-    check(len(titles) == 18 and all(t.startswith("T") for t in titles) and pg.locator(".chip-group").count() == 0
-          and "各老師舊題" in pg.text_content("#chipLegend") and pg.locator("#subjActions button").count() == 0,
-          "麻醉舊考古：18 段老師舊題，沒有 B 屆考卷")
-    pg.click("#allLectures"); pg.click("#startBtn")
-    check(f"/ {nT} " in pg.text_content("#progress") and "各老師舊題" in pg.text_content("#card .meta"), f"麻醉舊考古：全選 {nT} 題")
-    pg.reload(); pg.wait_for_selector("body:not(.locked)", timeout=15000)
-    check(pg.get_attribute('#aneSeg button[data-v="舊考古"]', "aria-checked") == "true", "麻醉：重新整理後記得「舊考古」")
-    pg.click('#aneSeg button[data-v="考卷"]')
+          and pg.evaluate("document.activeElement.id") == "cardNext", "字卡：按鈕順序 下一題／記得／不記得，焦點在下一題")
+    pg.keyboard.press("2")
+    check("不記得" in pg.text_content(".verdict"), "字卡：按 2 記為不記得")
+    pg.click("#startBtn")
+    for _ in range(60):
+        if pg.query_selector("#flipBtn"): break
+        pg.click("#nextBtn")
+    pg.keyboard.press("Enter"); pg.click("#okBtn")
+    check(pg.text_content(".verdict") == "記得", "字卡：Enter 翻面、按「記得」")
+    pg.click("#startBtn")
+    for _ in range(60):
+        if pg.query_selector("#flipBtn"): break
+        pg.click("#nextBtn")
+    before = pg.text_content("#progress")
+    pg.click("#flipBtn"); pg.keyboard.press("Enter")
+    check(pg.text_content("#progress") != before or "做完了" in pg.text_content("#card"), "字卡：翻面後按 Enter 直接往下")
+    last = pg.evaluate("Object.entries(JSON.parse(localStorage.getItem('drill-v1')).rec).filter(([k])=>QUESTIONS.find(q=>q.id===k&&q.type==='字卡')).map(([k,v])=>[v.n,v.ok,v.last])")
+    check(last == [[3, 1, False]], f"字卡：三次自評寫入紀錄，沒按的當作不記得 {last}")
     pg.click("#allLectures")
     # 內科考古：21 份卷、圖片加密後在瀏覽器解密
     pg.click('#subjectSeg button[data-v="內科"]')
@@ -190,34 +145,9 @@ with sync_playwright() as p:
     check("combo test" in pg.text_content(".stem") and pg.text_content(".verdict") == "答對", "內科：詳解標 A/D 的題選 D 也算對")
     pg.click("#allLectures")
     pg.check('input[value="random"]')
-    pg.click('#subjectSeg button[data-v="放射線學上"]')
-    check(pg.is_visible("#bankSeg") and not pg.is_visible("#aneSeg"), "切回放射線學後題庫切換回來")
-    # 放射考古：原卷截圖加密後在瀏覽器解密（RADK3-001 = B10 單選 5，兩張圖）
-    pg.click('#bankSeg button[data-v="考古"]')
-    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="RAD09 "]'); pg.check('input[value="order"]'); pg.click("#startBtn")
-    pg.wait_for_function("[...document.querySelectorAll('.qimg')].length === 2 && [...document.querySelectorAll('.qimg')].every(i => i.naturalWidth > 100)", timeout=15000)
-    check("progressive lower extremity" in pg.text_content(".stem") and "原題附圖" not in pg.text_content(".stem"),
-          "放射：B10 單選 5 的兩張原卷截圖解密顯示，替代文字已拿掉")
-    # 放射舊考古：14 段各老師舊題（題庫切換的第三個選項）
-    pg.click('#bankSeg button[data-v="舊考古"]')
-    nO = pg.evaluate('QUESTIONS.filter(q=>q.subject==="放射線學上"&&q.bank==="舊考古").length')
-    titles = pg.eval_on_selector_all("#lectureChips .chip", "bs => bs.map(b => b.title)")
-    check(nO == 108 and len(titles) == 14 and all(t.startswith("T") for t in titles) and "各老師舊題" in pg.text_content("#chipLegend"),
-          f"放射舊考古：14 段共 {nO} 題")
-    pg.click("#allLectures"); pg.click("#startBtn")
-    check(f"/ {nO} " in pg.text_content("#progress") and "PA view" in pg.text_content(".stem"), "放射舊考古：依順序從張允中第 1 題開始")
-    pg.keyboard.press("4")
-    check(pg.text_content(".verdict") == "答對" and "張允中老師" in pg.text_content(".src"), "放射舊考古：第 1 題答案 D，來源標出老師")
-    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="T11 "]'); pg.click("#startBtn")
-    pg.keyboard.press("x")
-    check("Subdural hematoma" in pg.text_content(".stem") and pg.text_content(".verdict") == "答對", "放射舊考古：是非題答 X 判對")
-    pg.click("#allLectures")
-    pg.click('#bankSeg button[data-v="考古"]')
-    pg.click("#allLectures"); pg.check('input[value="random"]')
     # 找一個有題的題庫做作答流程
-    pools = pg.evaluate('[...new Set(QUESTIONS.map(q=>q.subject+"|"+q.bank))]')
-    subj, bank = pools[0].split("|")
-    pg.click(f'#subjectSeg button[data-v="{subj}"]'); pg.click(f'#bankSeg button[data-v="{bank}"]')
+    subj = "急診"
+    pg.click(f'#subjectSeg button[data-v="{subj}"]')
     pg.check('input[value="order"]'); pg.click("#startBtn")
     seen = set(); wrong_once = False
     for i in range(pg.evaluate("document.querySelector('#progress').textContent.match(/\\/ (\\d+)/)[1]")
@@ -258,11 +188,11 @@ with sync_playwright() as p:
     check("第 1 / 1 題" in pg.text_content("#progress"), "標記模式只出 1 題")
     check(pg.query_selector("#hideBtn") is None and pg.query_selector('input[value="hidden"]') is None and "先隱藏" not in pg.text_content("body"),
           "「先隱藏」功能已移除")
-    # 舊裝置記著已下架的科目 → 打開時改到麻醉
+    # 舊裝置記著已下架的科目 → 打開時改到急診
     old = new_ctx(b).new_page()
-    old.add_init_script("localStorage.getItem('drill-v1') || localStorage.setItem('drill-v1', JSON.stringify({prefs: {subject: '生死學', bank: '考古'}}))")
+    old.add_init_script("localStorage.getItem('drill-v1') || localStorage.setItem('drill-v1', JSON.stringify({prefs: {subject: '麻醉', bank: '考古', aneBy: '堂次'}}))")
     unlock(old)
-    check(old.evaluate("document.body.dataset.subject") == "麻醉" and "/" in old.text_content("#progress"), "舊裝置記著生死學 → 自動改成麻醉考古")
+    check(old.evaluate("document.body.dataset.subject") == "急診" and "/" in old.text_content("#progress"), "舊裝置記著已下架的麻醉 → 自動改成急診考古")
     old.context.unroute_all(behavior='ignoreErrors')   # 同步請求可能還在路上，先撤掉轉送再關
     old.context.close()
     # 重新整理後紀錄還在
@@ -281,7 +211,7 @@ with sync_playwright() as p:
         unlock(B)   # 只輸入密碼，不用設定同步碼
         B.wait_for_function(f"{synced} && {recs} === {a_done}", timeout=10000)
         check(a_done > 0, f"平板只輸入密碼就自動拿到同樣的作答紀錄（{a_done} 題）")
-        B.click(f'#subjectSeg button[data-v="{subj}"]'); B.click(f'#bankSeg button[data-v="{bank}"]')
+        B.click(f'#subjectSeg button[data-v="{subj}"]')
         B.check('input[value="order"]'); B.click("#startBtn")
         B.click(".opt >> nth=0")
         if B.query_selector("#submitBtn"): B.click("#submitBtn")
@@ -309,7 +239,7 @@ with sync_playwright() as p:
         check("連不到同步伺服器" in bad.text_content("#syncMsg"), "伺服器連不上時顯示離線提示")
     m = new_ctx(b, viewport={"width": 390, "height": 844}, is_mobile=True).new_page()
     unlock(m)
-    m.click(f'#subjectSeg button[data-v="{subj}"]'); m.click(f'#bankSeg button[data-v="{bank}"]')
+    m.click(f'#subjectSeg button[data-v="{subj}"]')
     m.click(".opt >> nth=0")
     if m.query_selector("#submitBtn"): m.click("#submitBtn")
     m.screenshot(path=str(out / "mobile.png"), full_page=True)

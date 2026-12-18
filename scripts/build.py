@@ -28,8 +28,9 @@ RAD_DIR = ROOT.parent / "放射線學（上）"                         # 放射
 RAD_Q, RAD_A = RAD_DIR / "B11放射考古題目.pdf", RAD_DIR / "B11放射考古詳解.pdf"
 IMG_OUT = ROOT / "data" / "img"                                 # 加密後的題目附圖（每張一個 .bin）
 RAD_IMG_DIR = BANK / "圖" / "RAD"                                 # 放射考古原卷截圖（原始檔不進 repo）
-# 已考完、不再放上網站的科目（題庫原始檔與解析程式都保留，從這裡拿掉就會恢復）。Anki 字卡依牌組科目一起拿掉。
-RETIRED = {"生死學", "眼科"}
+ER_MD = ROOT.parent.parent / "門診急診" / "急診" / "題目" / "急診考古彙整.md"   # 急診考古：以這份 MD 為準（er.py 解析）
+# 已考完、不再放上網站的科目（題庫原始檔與解析程式都保留，從這裡拿掉就會恢復）。Anki 字卡依牌組科目一起拿掉（牌組名稱是「麻醉學」）。
+RETIRED = {"生死學", "眼科", "麻醉", "麻醉學", "放射線學上"}
 
 TYPES = {"單選", "多選", "是非"}
 SUBJECTS = {"生死學", "放射線學上"}
@@ -373,8 +374,31 @@ def main():
             allerr += ierr
         else:
             print(f"[WARN] 找不到 {IM_EXPORT}，這次不含內科")
+        if ER_MD.exists():
+            import er
+            eerr = []
+            eq, er_imgs = er.parse(ER_MD, eerr)
+            im_imgs = {**im_imgs, **er_imgs}
+            for q in eq:
+                if q["id"] in seen:
+                    eerr.append(f"{q['id']}: ID 重複")
+                seen[q["id"]] = "急診"
+            kinds = {t: sum(q["type"] == t for q in eq) for t in ("單選", "多選", "字卡")}
+            per = {}
+            for q in eq:
+                for pp in q["papers"]:
+                    per[pp["code"]] = per.get(pp["code"], 0) + 1
+            print(f"[{'ERROR' if eerr else 'OK'}] 急診考古：{len(eq)} 題（不重複）{kinds}，各屆題數 {per}")
+            for e in eerr:
+                print("    -", e)
+            allq += eq
+            allerr += eerr
+        else:
+            print(f"[WARN] 找不到 {ER_MD}，這次不含急診考古")
         ane_imgs = {}
-        if ANE_Q.exists() and ANE_A.exists():
+        if "麻醉" in RETIRED:
+            print("[SKIP] 麻醉考古已下架（RETIRED）")
+        elif ANE_Q.exists() and ANE_A.exists():
             import ane
             aerr, awarn = [], []
             aq, ane_imgs, skipped = ane.parse(ANE_Q, ANE_A, aerr, awarn)
@@ -393,7 +417,9 @@ def main():
             im_imgs = {**im_imgs, **ane_imgs}
         else:
             print(f"[WARN] 找不到 {ANE_Q} 或 {ANE_A}，這次不含麻醉考古")
-        if RAD_Q.exists() and RAD_A.exists():
+        if "放射線學上" in RETIRED:
+            print("[SKIP] 放射舊考古已下架（RETIRED）")
+        elif RAD_Q.exists() and RAD_A.exists():
             import ane
             rerr, rwarn = [], []
             rq, rado_imgs, skipped = ane.parse(RAD_Q, RAD_A, rerr, rwarn, cfg=ane.RAD)
@@ -419,9 +445,10 @@ def main():
     if not check_only:
         OUT.parent.mkdir(exist_ok=True)
         sec = load_secrets()
-        all_imgs = {**im_imgs, **rad_imgs}
+        used = {n for q in allq for k in ("imgs", "eimgs") for n in q.get(k) or []}   # 下架科目的圖不輸出（data/img 裡的舊檔會被清掉）
+        all_imgs = {n: p for n, p in {**im_imgs, **rad_imgs}.items() if n in used}
         size = encrypt_images(all_imgs, derive_key(sec))
-        print(f"加密圖片 {len(all_imgs)} 張 → {IMG_OUT.relative_to(ROOT)}（{size / 1e6:.1f} MB；放射 {len(rad_imgs)} 張）")
+        print(f"加密圖片 {len(all_imgs)} 張 → {IMG_OUT.relative_to(ROOT)}（{size / 1e6:.1f} MB）")
         enc = encrypt({"questions": allq, "syncToken": sec["syncToken"], "syncCode": sec["syncCode"]}, sec)
         OUT.write_text("window.ENC = " + json.dumps(enc) + ";\n", encoding="utf-8")
         old = ROOT / "data" / "questions.js"   # 舊版明文輸出，避免誤傳上 GitHub
