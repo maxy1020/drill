@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=f545f4b5">
+<link rel="stylesheet" href="style.css?v=b8f8b640">
 </head>
 <body data-subject="急診" class="locked">
 <div class="gate" id="gate">
@@ -41,7 +41,7 @@
 <div class="layout">
   <aside class="side">
     <details id="filters" open>
-      <summary>範圍與模式</summary>
+      <summary>練習範圍</summary>
       <fieldset>
         <legend id="chipLegend">堂次</legend>
         <div class="chips" id="lectureChips"></div>
@@ -52,16 +52,23 @@
         </div>
       </fieldset>
       <fieldset>
-        <legend>出題順序</legend>
-        <label class="radio"><input type="radio" name="mode" value="random" checked> 隨機</label>
-        <label class="radio"><input type="radio" name="mode" value="order"> 依堂次順序</label>
-        <label class="radio"><input type="radio" name="mode" value="wrong"> 只刷錯過的題</label>
-        <label class="radio"><input type="radio" name="mode" value="star"> 只刷標記的題</label>
-        <label class="radio"><input type="radio" name="mode" value="fresh"> 只刷還沒做過的</label>
+        <legend>題型</legend>
+        <div class="pick"><label><input type="radio" name="qtype" value="choice"><span>選擇題</span></label><label><input type="radio" name="qtype" value="card"><span>問答</span></label><label><input type="radio" name="qtype" value="all"><span>全部</span></label></div>
       </fieldset>
-      <button class="primary wide" id="startBtn">用這個範圍開始</button>
+      <fieldset>
+        <legend>狀態</legend>
+        <div class="pick"><label><input type="radio" name="status" value="all"><span>全部</span></label><label><input type="radio" name="status" value="fresh"><span>沒做過</span></label><label><input type="radio" name="status" value="wrong"><span>錯題</span></label><label><input type="radio" name="status" value="star"><span>標記</span></label></div>
+      </fieldset>
+      <fieldset>
+        <legend>出題順序</legend>
+        <div class="pick"><label><input type="radio" name="order" value="order"><span>堂次順序</span></label><label><input type="radio" name="order" value="random"><span>隨機</span></label><label><input type="radio" name="order" value="weak"><span>弱點優先</span></label></div>
+      </fieldset>
+      <button class="primary wide" id="startBtn">開始練習</button>
     </details>
-    <section class="stats" id="stats" aria-live="polite"></section>
+    <details class="lecs" id="lecBox" open>
+      <summary id="lecTitle">按堂次練習</summary>
+      <ul id="lecRows"></ul>
+    </details>
     <details class="sync" id="syncBox">
       <summary>跨裝置同步 <span class="sync-dot" id="syncDot" data-s="off"></span><span class="sync-state" id="syncState">未開啟</span></summary>
       <p class="hint">任何裝置輸入密碼解鎖後，作答紀錄和標記會自動同步：每次作答後、切回這個分頁時都會同步。</p>
@@ -72,9 +79,18 @@
   </aside>
 
   <main class="stage">
-    <p class="ai-note" id="aiNote" hidden>Anki 字卡（放射線學・麻醉學，420 張）由 A社（Anthropic Claude）根據逐字稿、B11 共筆與考古方向生成。一路按 Enter：翻面 → 下一張（沒按就當作不記得，之後「只刷錯過的題」會再出現）；確定記得的才按「記得」或鍵盤 1。</p>
-    <div class="progress" id="progress"></div>
+    <p class="ai-note" id="aiNote" hidden>Anki 字卡（放射線學・麻醉學，420 張）由 A社（Anthropic Claude）根據逐字稿、B11 共筆與考古方向生成。一路按 Enter：翻面 → 下一張（沒按就當作不記得，之後選「錯題」會再出現）；確定記得的才按「記得」或鍵盤 1。</p>
+    <section class="stats" id="stats" aria-label="目前範圍的作答狀況"></section>
+    <div class="stage-bar">
+      <div class="seg" role="radiogroup" aria-label="顯示方式" id="viewSeg">
+        <button role="radio" data-v="one">一題一題</button>
+        <button role="radio" data-v="all">總覽全部</button>
+      </div>
+      <div class="progress" id="progress" aria-live="polite"></div>
+      <button class="link" id="ovNext" hidden>到下一題未答</button>
+    </div>
     <article class="card" id="card" tabindex="-1"></article>
+    <div id="overview"></div>
     <nav class="nav">
       <button id="prevBtn">上一題</button>
       <button id="starBtn" aria-pressed="false">標記</button>
@@ -87,7 +103,7 @@
 <script src="config.js?v=1a89e2b9"></script>
 <script src="merge.js?v=3665827a"></script>
 <script src="data/questions.enc.js?v=453c1348"></script>
-<script src="app.js?v=22390f05"></script>
+<script src="app.js?v=885ab5a2"></script>
 <script src="gate.js?v=51d7ab5b"></script>
 </body>
 </html>

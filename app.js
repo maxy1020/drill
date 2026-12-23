@@ -6,6 +6,8 @@ window.startDrill = (ALL, cfg) => {
   const $ = (s) => document.querySelector(s);
 
   let deck = [], idx = 0, sess = [], flips = [], picks = new Set();
+  let only = null;        // 按「刷」只練某一堂時的堂次代碼（不改上面的範圍設定）
+  let ovPicks = [];       // 總覽模式：多選題還沒送出的選項
 
   function load() {
     try {
@@ -20,7 +22,12 @@ window.startDrill = (ALL, cfg) => {
   // 科目以上方按鈕為準：已下架的科目（生死學、眼科、麻醉、放射、Anki）或沒設定過 → 急診考古
   if (![...document.querySelectorAll("#subjectSeg button")].some((b) => b.dataset.v === prefs.subject)) prefs.subject = "急診";
   prefs.bank ||= "考古";
-  if (!prefs.mode || prefs.mode === "hidden") prefs.mode = "random";   // 「先隱藏」功能已移除
+  // 舊版只有一個 mode（隨機／順序／錯題／標記／沒做過）→ 拆成「狀態」和「出題順序」
+  if (!prefs.status) prefs.status = ["wrong", "star", "fresh"].includes(prefs.mode) ? prefs.mode : "all";
+  if (!prefs.order) prefs.order = prefs.mode === "order" ? "order" : "random";
+  delete prefs.mode;
+  prefs.qtype ||= "all";
+  prefs.view ||= "one";   // one＝一題一題、all＝總覽
   prefs.lectures ||= {};
 
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -115,24 +122,37 @@ window.startDrill = (ALL, cfg) => {
 
   function renderStats() {
     const codes = new Set(selected());
-    const qs = pool().filter((q) => picked(q, codes));
+    const qs = pool().filter((q) => picked(q, codes) && typeOk(q));
     let done = 0, right = 0, wrong = 0;
     for (const q of qs) {
       const r = store.rec[q.id];
       if (!r) continue;
       done++; r.last ? right++ : wrong++;
     }
-    const pct = qs.length ? Math.round((done / qs.length) * 100) : 0;
     const stars = qs.filter((q) => starred(q.id)).length;
-    $("#stats").innerHTML = `
-      <div class="meter" aria-hidden="true"><i style="width:${pct}%"></i></div>
-      <table>
-        <tr><td>選取範圍題數</td><td>${qs.length}</td></tr>
-        <tr><td>做過</td><td>${done}（${pct}%）</td></tr>
-        <tr><td>${isAnki() ? "最近一次記得" : "最近一次答對"}</td><td>${right}</td></tr>
-        <tr><td>${isAnki() ? "最近一次不記得" : "最近一次答錯"}</td><td>${wrong}</td></tr>
-        <tr><td>標記</td><td>${stars}</td></tr>
-      </table>`;
+    const cell = (n, t) => `<div><b>${n}</b><span>${t}</span></div>`;
+    $("#stats").innerHTML = cell(qs.length, "範圍題數") + cell(done, "做過")
+      + cell(done ? Math.round((right / done) * 100) + "%" : "–", isAnki() ? "最近記得率" : "最近答對率") + cell(wrong, "錯題") + cell(stars, "標記");
+    const n = qs.filter(statusOk).length;
+    $("#startBtn").textContent = `開始練習（${n} 題）`;
+    $("#startBtn").disabled = !n;
+    renderLecs();
+  }
+
+  // ---- 按堂次練習：每一堂做到哪裡，按「刷」只練那一堂 ----
+  function renderLecs() {
+    const by = new Map();
+    for (const q of pool()) if (typeOk(q)) for (const p of inPapers(q)) {
+      const e = by.get(p.code) || { n: 0, done: 0, go: 0 };
+      e.n++; if (store.rec[q.id]) e.done++; if (statusOk(q)) e.go++;
+      by.set(p.code, e);
+    }
+    $("#lecRows").innerHTML = lectureList().map((l) => {
+      const e = by.get(l.code) || { n: 0, done: 0, go: 0 };
+      return `<li><span class="lec-name">${esc(l.name.replace(/^\S+\s*/, l.code + " "))}</span>
+        <span class="lec-bar"><i style="width:${e.n ? (e.done / e.n) * 100 : 0}%"></i></span><small>${e.done}/${e.n}</small>
+        <button class="brush" data-code="${esc(l.code)}"${e.go ? "" : " disabled"}>刷 ${e.go}</button></li>`;
+    }).join("");
   }
 
   function refreshAll() {
@@ -145,7 +165,8 @@ window.startDrill = (ALL, cfg) => {
     $("#aiNote").hidden = !isAnki();
     syncSeg("subjectSeg", prefs.subject);
     syncSeg("bankSeg", prefs.bank);
-    document.querySelectorAll('input[name="mode"]').forEach((r) => (r.checked = r.value === prefs.mode));
+    for (const f of ["qtype", "status", "order"]) document.querySelectorAll(`input[name="${f}"]`).forEach((r) => (r.checked = r.value === prefs[f]));
+    $("#lecTitle").textContent = $("#chipLegend").textContent.startsWith("考卷") ? "按考卷練習" : "按堂次練習";
     renderChips(); renderStats();
   }
 
@@ -154,13 +175,17 @@ window.startDrill = (ALL, cfg) => {
     return a;
   }
 
-  function start() {
-    const codes = new Set(selected());
-    let qs = pool().filter((q) => picked(q, codes));
-    const m = prefs.mode;
-    if (m === "wrong") qs = qs.filter((q) => store.rec[q.id] && !store.rec[q.id].last);
-    if (m === "star") qs = qs.filter((q) => starred(q.id));
-    if (m === "fresh") qs = qs.filter((q) => !store.rec[q.id]);
+  const typeOk = (q) => prefs.qtype === "all" || (prefs.qtype === "card") === (q.type === "字卡");
+  const statusOk = (q) => {
+    const r = store.rec[q.id];
+    return { wrong: !!r && !r.last, star: starred(q.id), fresh: !r }[prefs.status] ?? true;
+  };
+
+  function start(code = null) {
+    only = code;
+    const codes = new Set(only ? [only] : selected());
+    let qs = pool().filter((q) => picked(q, codes) && typeOk(q) && statusOk(q));
+    const m = prefs.order;
     if (m === "order" && byUnit()) qs.sort((a, b) => a.unit.localeCompare(b.unit));   // 同一堂內維持考卷順序
     if (m === "order" && qs.some((q) => q.papers)) {   // 急診：照選到的考卷、題號順序（新的屆在前）
       const order = lectureList().map((l) => l.code).filter((c) => codes.has(c));
@@ -168,8 +193,12 @@ window.startDrill = (ALL, cfg) => {
       qs.sort((a, b) => pos(a) - pos(b));
     }
     deck = m === "order" ? qs : shuffle(qs.slice());
-    idx = 0; sess = []; flips = []; render();
-    if (window.matchMedia("(max-width: 860px)").matches) $("#filters").open = false;
+    if (m === "weak") {   // 弱點優先：上次答錯 → 沒做過 → 上次答對；同一類裡正確率低的在前
+      const w = (q) => { const r = store.rec[q.id]; return !r ? 1 : (r.last ? 2 : 0) + r.ok / (r.n || 1) / 2; };
+      deck.sort((x, y) => w(x) - w(y));
+    }
+    idx = 0; sess = []; flips = []; ovPicks = []; show();
+    if (narrow()) { $("#filters").open = false; $("#lecBox").open = false; }
   }
 
   // ---- 加密的題目附圖：data/img/<名稱>.bin = iv(12) + AES-GCM 密文，用解鎖題庫的同一把金鑰 ----
@@ -196,13 +225,118 @@ window.startDrill = (ALL, cfg) => {
     }
   }
 
+  // ---- 總覽：所有題目排成一頁，每題各自作答 ----
+  const narrow = () => window.matchMedia("(max-width: 860px)").matches;
+  const isAll = () => prefs.view === "all";
+  let imgWatch = null;
+  function show() {
+    document.body.dataset.view = prefs.view;
+    syncSeg("viewSeg", prefs.view);
+    if (imgWatch) { imgWatch.disconnect(); imgWatch = null; }
+    $("#overview").innerHTML = "";
+    if (!isAll() || !deck.length) { $("#ovNext").hidden = true; return render(); }
+    $("#card").innerHTML = "";
+    // 圖片捲到附近才下載解密（內科一次有兩百多張）
+    imgWatch = new IntersectionObserver((es) => es.forEach((e) => {
+      if (e.isIntersecting) { imgWatch.unobserve(e.target); loadImgs(e.target); }
+    }), { rootMargin: "1000px 0px" });
+    const frag = document.createDocumentFragment();
+    deck.forEach((q, i) => {
+      const el = document.createElement("article");
+      el.className = "card ov"; el.dataset.i = i;
+      frag.appendChild(el); ovDraw(el, i); imgWatch.observe(el);
+    });
+    $("#overview").appendChild(frag);
+    ovProgress();
+  }
+  function ovProgress() {
+    const d = sess.filter(Boolean);
+    $("#progress").textContent = `共 ${deck.length} 題｜已答 ${d.length}｜對 ${d.filter((s) => s.ok).length}`;
+    $("#ovNext").hidden = d.length === deck.length;
+  }
+  function ovDraw(el, i) {
+    const q = deck[i], done = sess[i], fc = q.type === "字卡";
+    const sel = done ? new Set(done.pick) : ovPicks[i] || new Set();
+    let html = `<div class="meta"><b class="ov-n">${i + 1}</b>${metaHtml(q)}
+      <button class="link ov-star" data-act="star" aria-pressed="${starred(q.id)}">${starred(q.id) ? "已標記" : "標記"}</button></div>`;
+    html += fc ? `<p class="stem">${safe(q.stem)}</p>${imgTags(q.imgs)}` : stemHtml(q) + optsHtml(q, sel, done);
+    if (!done) {
+      html += `<div class="ov-acts">${q.type === "多選" ? `<button class="primary" data-act="submit">送出答案</button>` : ""}
+        <button class="peek" data-act="peek">看答案（算答錯）</button></div>`;
+    } else if (fc) {
+      html += `<section class="reveal"><p class="explain fc-back">${safe(q.explain)}</p>${imgTags(q.eimgs, "qimg eimg")}
+        <p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "改記為答對" : "看了答案，算答錯"}</p>
+        ${done.ok ? "" : `<button class="peek" data-act="fix">我其實有答對</button>`}</section>`;
+    } else html += revealHtml(q, done);
+    el.innerHTML = html;
+    if (done && !fc) paint(q, done, el);
+  }
+  $("#overview").addEventListener("click", (e) => {
+    const b = e.target.closest("button"), el = e.target.closest(".ov");
+    if (!b || !el) return;
+    const i = +el.dataset.i, q = deck[i], act = b.dataset.act;
+    if (act === "star") {
+      toggleStar(q);
+      b.setAttribute("aria-pressed", String(starred(q.id))); b.textContent = starred(q.id) ? "已標記" : "標記";
+      return;
+    }
+    if (act === "fix") {   // 問答題看完答案後自評答對：改同一次紀錄，不多算一次
+      const r = store.rec[q.id];
+      if (!sess[i] || sess[i].ok || !r) return;
+      sess[i].ok = true; r.ok++; r.last = true; r.t = Date.now(); save(); Sync.soon();
+    } else if (sess[i]) return;
+    else if (act === "peek") peek(i);
+    else if (act === "submit") {
+      if (!ovPicks[i] || !ovPicks[i].size) return;
+      grade(i, ovPicks[i]);
+    } else if (b.dataset.k) {
+      if (q.type === "多選") {
+        const s = (ovPicks[i] ||= new Set()), k = b.dataset.k;
+        s.has(k) ? s.delete(k) : s.add(k);
+        b.setAttribute("aria-pressed", String(s.has(k)));
+        return;
+      }
+      grade(i, new Set([b.dataset.k]));
+    } else return;
+    ovDraw(el, i); loadImgs(el); ovProgress(); renderStats();
+  });
+  $("#ovNext").addEventListener("click", () => {
+    const i = deck.findIndex((_, n) => !sess[n]);
+    if (i >= 0) $("#overview").children[i].scrollIntoView({ block: "start" });
+  });
+
+  // ---- 判分（一題一題和總覽共用）----
+  function grade(i, set) {
+    const q = deck[i], pick = [...set].sort().join("");
+    const ok = q.accept ? q.accept.includes(pick) : pick === q.answer.split("").sort().join("");
+    sess[i] = { pick: [...set], ok };
+    record(q, ok);
+  }
+  function peek(i) {   // 直接看答案：算答錯
+    if (sess[i]) return;
+    sess[i] = { pick: [], ok: false, peek: true };
+    record(deck[i], false);
+  }
+  function toggleStar(q) {
+    store.star[q.id] = { on: !starred(q.id), t: Date.now() };
+    save(); renderStats(); Sync.soon();
+  }
+
   // ---- 題目 ----
+  const metaHtml = (q) => `<span class="lec">${esc(lecOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin.replace("線學上", "線學"))}</span>
+    <span>${q.type === "多選" ? "多選（可選多個）" : q.type === "字卡" ? (isAnki() ? "字卡" : "問答") : q.type}</span>`;
+  const stemHtml = (q) => `<p class="stem">${rich(q.stem)}</p>`
+    + (q.img && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(q.img) ? `<img class="qimg" src="${q.img}" alt="題目附圖">` : "") + imgTags(q.imgs);
+  const optsHtml = (q, sel, done) => (q.type === "是非"
+    ? `<div class="tf">${["O", "X"].map((k) => optBtn(k, k === "O" ? "O　對" : "X　錯", true, sel, done)).join("")}</div>`
+    : `<ul class="opts">${q.options.map((o) => `<li>${optBtn(o.k, o.t, false, sel, done)}</li>`).join("")}</ul>`);
+
   function render() {
     const card = $("#card");
     if (!deck.length) {
-      const why = { wrong: "目前沒有答錯的題。", star: "還沒有標記任何題。", fresh: "這個範圍的題都做過了。" }[prefs.mode]
+      const why = { wrong: "目前沒有答錯的題。", star: "還沒有標記任何題。", fresh: "這個範圍的題都做過了。" }[prefs.status]
         || "選取的堂次裡沒有題目。";
-      card.innerHTML = `<p class="empty">${why}換個範圍或模式，再按「用這個範圍開始」。</p>`;
+      card.innerHTML = `<p class="empty">${why}換個範圍或狀態，再按「開始練習」。</p>`;
       $("#progress").textContent = "";
       setNav(false); return;
     }
@@ -211,21 +345,14 @@ window.startDrill = (ALL, cfg) => {
     picks = new Set(done ? done.pick : []);
     $("#progress").textContent = `第 ${idx + 1} / ${deck.length} ${q.type === "字卡" ? "張" : "題"}`;
     if (q.type === "字卡") return renderCard(q, done);
-    const typeLabel = q.type === "多選" ? "多選（可選多個）" : q.type;
-    let html = `<div class="meta"><span class="lec">${esc(lecOf(q))}</span><span>${esc(byUnit() ? q.lecture : q.origin)}</span><span>${typeLabel}</span></div>
-      <p class="stem">${rich(q.stem)}</p>`;
-    if (q.img && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(q.img)) html += `<img class="qimg" src="${q.img}" alt="題目附圖">`;
-    html += imgTags(q.imgs);
-    if (q.type === "是非") {
-      html += `<div class="tf">${["O", "X"].map((k) => optBtn(k, k === "O" ? "O　對" : "X　錯", true)).join("")}</div>`;
-    } else {
-      html += `<ul class="opts">${q.options.map((o) => `<li>${optBtn(o.k, o.t)}</li>`).join("")}</ul>`;
-      if (q.type === "多選" && !done) html += `<button class="primary submit" id="submitBtn">送出答案</button>`;
-    }
+    let html = `<div class="meta">${metaHtml(q)}</div>` + stemHtml(q) + optsHtml(q, picks, done);
+    if (!done) html += `<div class="ov-acts">${q.type === "多選" ? `<button class="primary" id="submitBtn">送出答案</button>` : ""}
+      <button class="peek" id="peekBtn">看答案（算答錯）</button></div>`;
     if (done) html += revealHtml(q, done);
     card.innerHTML = html;
     card.querySelectorAll(".opt").forEach((b) => b.addEventListener("click", () => choose(b.dataset.k)));
     const sb = $("#submitBtn"); if (sb) sb.addEventListener("click", submit);
+    const pb = $("#peekBtn"); if (pb) pb.addEventListener("click", () => { peek(idx); render(); renderStats(); $("#nextBtn").focus({ preventScroll: true }); });
     if (done) paint(q, done);
     loadImgs(card);
     setNav(true);
@@ -242,10 +369,10 @@ window.startDrill = (ALL, cfg) => {
     } else {
       html += `<section class="reveal"><p class="explain fc-back">${safe(q.explain)}</p>${imgTags(q.eimgs, "qimg eimg")}`;
       html += done
-        ? `<p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "記得" : "不記得，之後用「只刷錯過的題」再複習"}</p>
+        ? `<p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "記得" : "不記得，之後狀態選「錯題」再複習"}</p>
            <p class="src">${esc(q.tags || "")}${rec ? `｜這張你翻過 ${rec.n} 次、記得 ${rec.ok} 次` : ""}</p>`
         : `<div class="rate"><button class="opt rate-next" id="cardNext">下一題</button><button class="opt" id="okBtn">記得</button><button class="opt" id="badBtn">不記得</button></div>
-           <p class="src">直接按 Enter 或「下一題」就當作不記得（之後「只刷錯過的題」會再出現）；確定記得的才按「記得」。</p>`;
+           <p class="src">直接按 Enter 或「下一題」就當作不記得（之後選「錯題」會再出現）；確定記得的才按「記得」。</p>`;
       html += `</section>`;
     }
     $("#card").innerHTML = html;
@@ -281,9 +408,9 @@ window.startDrill = (ALL, cfg) => {
     $("#starBtn").textContent = starred(q.id) ? "已標記" : "標記";
   }
 
-  function optBtn(k, t, tf) {
-    const on = picks.has(k);
-    return `<button class="opt" data-k="${k}" aria-pressed="${on}"${sess[idx] ? " disabled" : ""}>${tf ? esc(t) : `<b>${k}</b><span>${rich(t)}</span>`}</button>`;
+  function optBtn(k, t, tf, sel, done) {
+    const on = sel.has(k);
+    return `<button class="opt" data-k="${k}" aria-pressed="${on}"${done ? " disabled" : ""}>${tf ? esc(t) : `<b>${k}</b><span>${rich(t)}</span>`}</button>`;
   }
 
   function choose(k) {
@@ -298,19 +425,15 @@ window.startDrill = (ALL, cfg) => {
   }
 
   function submit() {
-    const q = deck[idx];
     if (sess[idx] || !picks.size) return;
-    const pick = [...picks].sort().join("");
-    const ok = q.accept ? q.accept.includes(pick) : pick === q.answer.split("").sort().join("");
-    sess[idx] = { pick: [...picks], ok };
-    record(q, ok);
+    grade(idx, picks);
     render(); renderStats();
     $("#nextBtn").focus({ preventScroll: true });
   }
 
-  function paint(q, done) {
+  function paint(q, done, root = $("#card")) {
     const ans = new Set(q.accept || q.answer.split(""));
-    document.querySelectorAll(".opt").forEach((b) => {
+    root.querySelectorAll(".opt").forEach((b) => {
       const k = b.dataset.k;
       if (ans.has(k)) {
         b.classList.add("is-right");
@@ -329,7 +452,7 @@ window.startDrill = (ALL, cfg) => {
     }
     const ansText = q.type === "是非" ? (q.answer === "O" ? "O（對）" : "X（錯）") : q.accept ? q.accept.join(" 或 ") : q.answer;
     return `<section class="reveal">
-      <p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "答對" : `答錯，正確答案是 ${ansText}`}</p>
+      <p class="verdict ${done.ok ? "ok" : "bad"}">${done.ok ? "答對" : `${done.peek ? "看了答案，算答錯。" : "答錯，"}正確答案是 ${ansText}`}</p>
       ${years}
       <p class="explain">${rich(q.explain)}</p>${imgTags(q.eimgs, "qimg eimg")}
       <p class="src">來源：${esc(q.source)}${rec ? `｜這題你做過 ${rec.n} 次、對 ${rec.ok} 次` : ""}</p>
@@ -340,9 +463,9 @@ window.startDrill = (ALL, cfg) => {
     const n = sess.filter(Boolean).length, ok = sess.filter((s) => s && s.ok).length;
     $("#progress").textContent = "";
     $("#card").innerHTML = `<p class="stem">${isAnki() ? `這一輪翻完了：${n} 張記得 ${ok} 張。` : `這一輪做完了：${n} 題答對 ${ok} 題。`}</p>
-      <p class="empty">想再刷一次，按「再來一輪」；想專心補洞，左邊選「只刷錯過的題」。</p>
+      <p class="empty">想再刷一次，按「再來一輪」；想專心補洞，狀態選「錯題」。</p>
       <button class="primary" id="againBtn">再來一輪</button>`;
-    $("#againBtn").addEventListener("click", start);
+    $("#againBtn").addEventListener("click", () => start(only));
     setNav(false);
   }
 
@@ -366,16 +489,27 @@ window.startDrill = (ALL, cfg) => {
   bindSeg("subjectSeg", "subject");
   bindSeg("bankSeg", "bank");
   bindSeg("aneSeg", "aneBy");
-  document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => { prefs.mode = r.value; save(); }));
-  $("#startBtn").addEventListener("click", start);
+  for (const f of ["qtype", "status", "order"]) document.querySelectorAll(`input[name="${f}"]`)
+    .forEach((r) => r.addEventListener("change", () => { prefs[f] = r.value; save(); renderStats(); }));
+  // 切換一題一題／總覽：同一輪題目和作答都保留
+  document.querySelectorAll("#viewSeg button").forEach((b) => b.addEventListener("click", () => {
+    if (prefs.view === b.dataset.v) return;
+    prefs.view = b.dataset.v; save();
+    if (!isAll()) idx = Math.max(0, deck.findIndex((_, n) => !sess[n]));
+    show();
+  }));
+  $("#lecRows").addEventListener("click", (e) => {
+    const b = e.target.closest(".brush"); if (!b) return;
+    start(b.dataset.code); $(".stage").scrollIntoView({ block: "start" });
+  });
+  $("#startBtn").addEventListener("click", () => { start(); if (narrow()) $(".stage").scrollIntoView({ block: "start" }); });
   $("#allLectures").addEventListener("click", () => { prefs.lectures[poolKey()] = lectureList().map((l) => l.code); save(); renderChips(); renderStats(); });
   $("#noLectures").addEventListener("click", () => { prefs.lectures[poolKey()] = []; save(); renderChips(); renderStats(); });
   $("#prevBtn").addEventListener("click", () => go(-1));
   $("#nextBtn").addEventListener("click", () => go(1));
   $("#starBtn").addEventListener("click", () => {
     const q = deck[idx]; if (!q) return;
-    store.star[q.id] = { on: !starred(q.id), t: Date.now() };
-    save(); paintStar(); renderStats(); Sync.soon();
+    toggleStar(q); paintStar();
   });
   $("#resetBtn").addEventListener("click", () => {
     const b = $("#resetBtn");
@@ -388,7 +522,8 @@ window.startDrill = (ALL, cfg) => {
     setTimeout(() => { delete b.dataset.armed; b.textContent = resetLabel(); }, 4000);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || (/INPUT|TEXTAREA/.test(e.target.tagName) && e.target.type !== "radio")) return;
+    if (isAll()) return;   // 總覽用點的
     const q = deck[idx]; if (!q) return;
     const k = e.key.toUpperCase();
     if (q.type === "字卡" && !sess[idx] && idx < deck.length) {
@@ -441,7 +576,7 @@ window.startDrill = (ALL, cfg) => {
         Object.assign(store, DrillMerge.merge(store, state)); // 送出後這段期間的新作答也一起保留
         save(); renderStats(); paintStar();
         // 只在開頁後第一次同步、還沒作答時重排（別台裝置的錯題／標記會影響題目範圍）；之後的同步不換題
-        if (this.first && !sess.some(Boolean) && ["wrong", "star", "fresh"].includes(prefs.mode)) start();
+        if (this.first && !sess.some(Boolean) && !ovPicks.length && (prefs.status !== "all" || prefs.order === "weak")) start(only);
         this.first = false;
         status("ok");
       } catch (e) {

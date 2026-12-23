@@ -76,7 +76,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .seg button[aria-checked="true"] { background: var(--accent); color: #fff; }
 @media (prefers-color-scheme: dark) { .seg button[aria-checked="true"] { color: #10151b; } }
 
-.layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 28px; max-width: 1180px; margin: 0 auto; padding: 24px; }
+.layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 28px; max-width: 1200px; margin: 0 auto; padding: 24px; }
 
 .side { display: flex; flex-direction: column; gap: 18px; }
 .side details { background: var(--box); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 16px; }
@@ -89,7 +89,6 @@ legend { font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
 .chip small { color: var(--muted); margin-left: 4px; }
 .chip-actions { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .chip-subj { display: contents; }
-.radio { display: block; font-size: .92rem; padding: 2px 0; }
 .link { border: 0; background: none; padding: 0; color: var(--accent); font-size: .85rem; text-decoration: underline; text-underline-offset: 3px; }
 .link.danger { color: var(--muted); align-self: flex-start; }
 
@@ -97,15 +96,8 @@ button.primary { background: var(--accent); color: #fff; border: 0; border-radiu
 @media (prefers-color-scheme: dark) { button.primary { color: #10151b; } }
 button.wide { width: 100%; margin-top: 16px; }
 
-.stats { font-size: .88rem; color: var(--muted); }
-.stats table { width: 100%; border-collapse: collapse; }
-.stats td { padding: 3px 0; border-bottom: 1px dashed var(--line); }
-.stats td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
-.stats .meter { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 6px 0 12px; }
-.stats .meter i { display: block; height: 100%; background: var(--accent); }
-
 .stage { min-width: 0; }
-.progress { font-size: .85rem; color: var(--muted); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.progress { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .card {
   background: var(--box); border: 1px solid var(--line); border-radius: 12px;
   padding: 26px 30px 24px; max-width: 760px; min-height: 340px;
@@ -203,13 +195,58 @@ input[type="password"]:focus { border-color: var(--accent); outline: none; }
 .sync-dot[data-s="err"] { background: var(--bad); }
 .sync .hint { color: var(--muted); margin: 8px 0; }
 
+/* 練習範圍：分段選項 */
+#filters > summary, .lecs > summary { font: 700 1.1rem/1.5 var(--serif); }
+#filters legend { font-weight: 600; color: var(--ink); }
+.pick { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); }
+.pick label { position: relative; font-size: .88rem; cursor: pointer; }
+.pick label + label { border-left: 1px solid var(--line); }
+.pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.pick span { display: block; padding: 6px 12px; color: var(--muted); }
+.pick input:checked + span { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.pick input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: -3px; }
+button.primary:disabled { opacity: .45; cursor: default; }
+
+/* 按堂次練習 */
+.lecs ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.lecs li { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); }
+.lec-name { grid-column: 1 / 3; font-size: .88rem; line-height: 1.4; overflow-wrap: anywhere; }
+.lec-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.lec-bar i { display: block; height: 100%; background: var(--accent); }
+.lecs small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.brush { grid-column: 3; grid-row: 1 / 3; border: 0; border-radius: 7px; padding: 6px 11px; background: var(--accent); color: var(--box); font-size: .85rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.brush:disabled { opacity: .35; cursor: default; }
+
+/* 上方數字、顯示方式 */
+.stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-bottom: 14px; max-width: 760px; }
+.stats b { display: block; font-size: 1.45rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.stats span { font-size: .78rem; color: var(--muted); }
+.stage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; max-width: 760px; margin-bottom: 10px; }
+.stage-bar .seg button { padding: 4px 12px; font-size: .88rem; }
+#ovNext { margin-left: auto; }
+.ov-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.peek { border: 1px solid var(--line); background: none; border-radius: 8px; padding: 7px 14px; font-size: .9rem; color: var(--muted); }
+.peek:hover { border-color: var(--bad); color: var(--bad); }
+
+/* 總覽 */
+body[data-view="all"] .stage-bar { position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 8px 0; }
+body[data-view="all"] #overview:not(:empty) ~ .nav, body[data-view="all"] #overview:not(:empty) ~ .keys, #card:empty { display: none; }
+#overview { display: grid; gap: 14px; }
+.card.ov { min-height: 0; padding: 20px 24px; scroll-margin-top: 64px; min-width: 0; }
+.ov .stem { font-size: 1.06rem; margin-bottom: 14px; }
+.ov .qimg { margin-top: 0; }
+.ov-n { color: var(--ink); font-variant-numeric: tabular-nums; }
+.ov-star { margin-left: auto; }
+.ov-star[aria-pressed="true"] { font-weight: 700; }
+@media (max-width: 600px) { .card.ov { padding: 16px 14px; } .stats { gap: 6px 18px; } .stats b { font-size: 1.15rem; } .pick span { padding: 6px 10px; } }
+
 /* 手機版放最後，才能蓋過上面的 .side 規則 */
 @media (max-width: 860px) {
   .layout { grid-template-columns: 1fr; padding: 14px; gap: 14px; }
   .side { display: contents; }          /* 手機：範圍設定在上、題目居中、統計放最後 */
   .side details { order: 0; }
   .stage { order: 1; }
-  .stats { order: 2; }
+  .side .lecs { order: 2; }
   .side .sync { order: 3; }
   #resetBtn { order: 4; }
   .keys { display: none; }
