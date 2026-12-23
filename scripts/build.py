@@ -29,6 +29,7 @@ RAD_Q, RAD_A = RAD_DIR / "B11放射考古題目.pdf", RAD_DIR / "B11放射考古
 IMG_OUT = ROOT / "data" / "img"                                 # 加密後的題目附圖（每張一個 .bin）
 RAD_IMG_DIR = BANK / "圖" / "RAD"                                 # 放射考古原卷截圖（原始檔不進 repo）
 ER_MD = ROOT.parent.parent / "門診急診" / "急診" / "題目" / "急診考古彙整.md"   # 急診考古：以這份 MD 為準（er.py 解析）
+CPC_MD = ROOT.parent / "cpc" / "CPC考點整理" / "CPC1570-1576_三方出題題庫.md"   # CPC 三方出題（cpc.py 解析）
 # 已考完、不再放上網站的科目（題庫原始檔與解析程式都保留，從這裡拿掉就會恢復）。Anki 字卡依牌組科目一起拿掉（牌組名稱是「麻醉學」）。
 RETIRED = {"生死學", "眼科", "麻醉", "麻醉學", "放射線學上"}
 
@@ -395,6 +396,22 @@ def main():
             allerr += eerr
         else:
             print(f"[WARN] 找不到 {ER_MD}，這次不含急診考古")
+        if CPC_MD.exists():
+            import cpc
+            cerr = []
+            cq = cpc.parse(CPC_MD, cerr)
+            for q in cq:
+                if q["id"] in seen:
+                    cerr.append(f"{q['id']}: ID 重複")
+                seen[q["id"]] = "CPC"
+            kinds = {t: sum(q["type"] == t for q in cq) for t in ("單選", "字卡")}
+            print(f"[{'ERROR' if cerr else 'OK'}] CPC 三方出題：{len(cq)} 題 {kinds}")
+            for e in cerr:
+                print("    -", e)
+            allq += cq
+            allerr += cerr
+        else:
+            print(f"[WARN] 找不到 {CPC_MD}，這次不含 CPC")
         ane_imgs = {}
         if "麻醉" in RETIRED:
             print("[SKIP] 麻醉考古已下架（RETIRED）")

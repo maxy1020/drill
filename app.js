@@ -26,7 +26,7 @@ window.startDrill = (ALL, cfg) => {
   const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const rich = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   const isAnki = () => prefs.subject === "Anki";
-  const oneBank = () => isAnki() || ["眼科", "內科", "麻醉", "急診"].includes(prefs.subject);   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
+  const oneBank = () => isAnki() || ["眼科", "內科", "麻醉", "急診", "CPC"].includes(prefs.subject);   // 只有一個題庫：不分考古／共筆，堂次依群組（科目／學年）分
   // 麻醉考古可以「依堂次」「依考卷」或只看「舊考古」（各老師舊題，不含 B 屆考卷）分；各記各的選取範圍，作答紀錄跟著題號所以共用
   // 放射的舊考古是另一個題庫（bank「舊考古」），用上方的題庫切換
   const aneOld = () => prefs.subject === "麻醉" && prefs.aneBy === "舊考古";
@@ -38,7 +38,7 @@ window.startDrill = (ALL, cfg) => {
   const picked = (q, codes) => inPapers(q).some((p) => codes.has(p.code));
   const lecOf = (q) => (q.papers ? q.papers.map((p) => `${p.code} 第 ${p.num} 題`).join("・") : nameOf(q));
   const erRank = (c) => +c.replace(/\D/g, "") + (c.startsWith("B") ? 100 : 0);   // 新的屆在前：B11 … B02、MED99、MED98
-  const groupOf = (q) => (byUnit() || aneOld() ? "" : q.origin);
+  const groupOf = (q) => (byUnit() || aneOld() || q.subject === "CPC" ? "" : q.origin);   // CPC：堂次不分組，出題者顯示在題目上方
   const poolKey = () => (byUnit() ? "麻醉|堂次" : aneOld() ? "麻醉|舊考古" : oneBank() ? prefs.subject : `${prefs.subject}|${prefs.bank}`);
   const pool = () => ALL.filter((q) => (isAnki() ? q.bank === "字卡" : q.subject === prefs.subject && (oneBank() || q.bank === prefs.bank)
     && (!aneOld() || q.origin === "各老師舊題")));
@@ -99,7 +99,7 @@ window.startDrill = (ALL, cfg) => {
     }
     const sa = $("#subjActions");
     sa.innerHTML = "";
-    if (oneBank() && !byUnit() && !aneOld() && prefs.subject !== "急診") {
+    if (oneBank() && !byUnit() && !aneOld() && !["急診", "CPC"].includes(prefs.subject)) {
       for (const subj of [...new Set(lectureList().map((l) => l.group))]) {
         const b = document.createElement("button");
         b.className = "link"; b.textContent = "只選" + (/^\d/.test(subj) ? " " : "") + subj.replace("線學上", "線學");

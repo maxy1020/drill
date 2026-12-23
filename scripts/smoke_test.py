@@ -65,8 +65,8 @@ with sync_playwright() as p:
     pg.reload(); pg.wait_for_selector("body:not(.locked)", timeout=5000)
     check(True, "重新整理後不用再輸入密碼")
     check(pg.evaluate("document.body.dataset.subject") == "急診", "第一次打開預設急診考古")
-    check(pg.locator("#subjectSeg button").all_text_contents() == ["急診考古", "內科考古"]
-          and pg.evaluate('[...new Set(QUESTIONS.map(q=>q.subject))].sort().join()') == ",".join(sorted(["急診", "內科"])),
+    check(pg.locator("#subjectSeg button").all_text_contents() == ["急診考古", "內科考古", "CPC"]
+          and pg.evaluate('[...new Set(QUESTIONS.map(q=>q.subject))].sort().join()') == ",".join(sorted(["急診", "內科", "CPC"])),
           "麻醉、放射、Anki、生死學、眼科已下架（按鈕與題目都沒有）")
     check(not pg.is_visible("#bankSeg") and not pg.is_visible("#aneSeg") and not pg.is_visible("#aiNote"), "急診：沒有題庫／分類切換、沒有 A社說明")
     # 急診考古：同一題在多屆出現只收一次，選任何一屆都會出
@@ -144,6 +144,21 @@ with sync_playwright() as p:
     pg.keyboard.press("4")
     check("combo test" in pg.text_content(".stem") and pg.text_content(".verdict") == "答對", "內科：詳解標 A/D 的題選 D 也算對")
     pg.click("#allLectures")
+    # CPC 三方出題：7 堂、每堂 3 位出題者 × (15 單選 + 5 問答字卡)
+    pg.click('#subjectSeg button[data-v="CPC"]')
+    chips = pg.locator("#lectureChips .chip").all_text_contents()
+    check(len(chips) == 7 and all(c.startswith("CPC15") for c in chips) and pg.locator(".chip-group").count() == 0
+          and pg.text_content("#chipLegend") == "堂次" and not pg.is_visible("#bankSeg"), f"CPC：7 堂、不分組、沒有題庫切換 {chips[:2]}")
+    nC = pg.evaluate('QUESTIONS.filter(q=>q.subject==="CPC").length')
+    nCard = pg.evaluate('QUESTIONS.filter(q=>q.subject==="CPC"&&q.type==="字卡").length')
+    check(nC == 420 and nCard == 105, f"CPC：共 {nC} 題，其中問答字卡 {nCard}")
+    pg.click("#noLectures"); pg.click('#lectureChips .chip[title^="CPC1570"]'); pg.check('input[value="order"]'); pg.click("#startBtn")
+    check("/ 60 " in pg.text_content("#progress") and "CPC1570" in pg.text_content(".lec") and "出題" in pg.text_content(".meta"),
+          "CPC：只選 CPC1570 → 60 題，題目上方顯示堂次與出題者")
+    pg.keyboard.press("1")
+    check(pg.query_selector(".reveal") is not None and "CPC1570｜" in pg.text_content(".src"), "CPC：作答後顯示解析與來源")
+    pg.click("#allLectures")
+    pg.click('#subjectSeg button[data-v="急診"]')
     pg.check('input[value="random"]')
     # 找一個有題的題庫做作答流程
     subj = "急診"

@@ -34,6 +34,10 @@ body[data-subject="內科"] {
   --accent: #8c3b3b;           /* 內科：磚紅 */
   --accent-soft: #f3e3e1;
 }
+body[data-subject="CPC"] {
+  --accent: #3d6b4f;           /* CPC：墨綠 */
+  --accent-soft: #e2ede6;
+}
 body[data-subject="Anki"] {
   --accent: #8a5a1f;           /* Anki 字卡：琥珀 */
   --accent-soft: #f3e8d8;
@@ -48,6 +52,7 @@ body[data-subject="Anki"] {
   body[data-subject="Anki"] { --accent: #e0b070; --accent-soft: #3a2e1e; }
   body[data-subject="眼科"] { --accent: #7fcfbc; --accent-soft: #1c3631; }
   body[data-subject="急診"] { --accent: #f0a56e; --accent-soft: #3f2a1b; }
+  body[data-subject="CPC"] { --accent: #8fcfa6; --accent-soft: #1d3326; }
   body[data-subject="內科"] { --accent: #f0a097; --accent-soft: #3d2423; }
   body[data-subject="麻醉"] { --accent: #9db5e0; --accent-soft: #1f2a3d; }
 }
